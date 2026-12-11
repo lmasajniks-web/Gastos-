@@ -5,7 +5,7 @@ import {
   sendPasswordResetEmail, updateProfile, onAuthStateChanged, signOut,
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
   collection, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, onSnapshot, terminate, clearIndexedDbPersistence,
-  getAI, getGenerativeModel, GoogleAIBackend, initializeAppCheck, ReCaptchaEnterpriseProvider
+  getAI, getGenerativeModel, GoogleAIBackend, initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider
 } from './fb.js';
 
 const firebaseConfig = {
@@ -32,9 +32,14 @@ try {
 const $ = s => document.querySelector(s);
 
 /* ---------- IA (Gemini) para categorizar gastos ---------- */
-// Si Firebase pide App Check para la IA, acá va la clave de reCAPTCHA Enterprise del proyecto.
-const APPCHECK_KEY = '';
-if (APPCHECK_KEY) { try { initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(APPCHECK_KEY), isTokenAutoRefreshEnabled: true }); } catch (e) {} }
+// App Check: prueba que los pedidos a Gemini vienen de esta app. Va la clave del sitio de reCAPTCHA (v3 o Enterprise).
+const APPCHECK = { tipo: 'v3', clave: '6LcAY0UuAAAAAHNgBuwEQ1nPLOMFqowgNiQOZUkk' };
+if (APPCHECK.clave) {
+  try {
+    const provider = APPCHECK.tipo === 'enterprise' ? new ReCaptchaEnterpriseProvider(APPCHECK.clave) : new ReCaptchaV3Provider(APPCHECK.clave);
+    initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
+  } catch (e) {}
+}
 const MODELOS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'];
 let ai = null, mi = 0;
 const SAMPLE = {
