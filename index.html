@@ -569,10 +569,12 @@ const cleanCta = c => {
   const o = { id: c.id, n: String(c.n).slice(0, 20) };
   if (c.sid) o.sid = String(c.sid);
   if (+c.t0) o.t0 = +c.t0;
+  if (c.sinIng) o.sinIng = 1;   // cuenta de solo gastos
   return o;
 };
 try { if (localStorage.getItem(KC) === null) asegurarCuentas(); else ordenarCuentas(); } catch (e) { ordenarCuentas(); }
 const cuentaNombre = id => ((store.cuentas.find(c => c.id === id) || {}).n) || '';
+const sinIng = id => !!((store.cuentas.find(c => c.id === id) || {}).sinIng);   // la principal siempre lleva ingresos
 const orden = () => ['a'].concat(store.cuentas.map(c => c.id));
 const NOTES = {
   init: '', db: '',
@@ -812,12 +814,12 @@ const sinMovimiento = () => { try { return matchMedia('(prefers-reduced-motion: 
 
 /* lo que se desliza en el inicio: botones y nota (el nombre y las cuentas de arriba van aparte) */
 function homeHTML(id) {
-  const sh = id !== 'a' && sidOf(id);
+  const sh = id !== 'a' && sidOf(id), solo = sinIng(id);
   return '<div class="stack">' +
     '<button class="big fill" data-act="go" data-to="addChoice">Agregar gasto</button>' +
-    '<button class="big fill" data-act="go" data-to="ingresos">Agregar ingreso</button>' +
+    (solo ? '' : '<button class="big fill" data-act="go" data-to="ingresos">Agregar ingreso</button>') +
     '<button class="big tonal" data-act="ver" data-t="gasto">Ver gastos</button>' +
-    '<button class="big tonal" data-act="ver" data-t="ingreso">Ver ingresos</button>' +
+    (solo ? '' : '<button class="big tonal" data-act="ver" data-t="ingreso">Ver ingresos</button>') +
     (sh ? '<button class="big tonal" data-act="saldos">Saldos</button>' : '') + '</div>' +
     '<p class="note" id="note">' + esc(NOTES[store.mode] || '') + '</p>' +
     '<p class="imp"><button class="lk" data-act="importar">Importar desde Excel</button>' + loteChip(id) + '</p>' +
@@ -1658,6 +1660,7 @@ function filaMov(r) {
   let tipo = IMP.def;
   if (M.tipo != null) { const t = norm(String(val('tipo'))); tipo = /ingres|entrada|cobro|haber|credito/.test(t) ? 'ingreso' : /gast|egres|salida|pago|debe|debito/.test(t) ? 'gasto' : IMP.def; }
   else if (negativo) tipo = 'gasto';
+  if (sinIng(CUENTA) && tipo === 'ingreso') return { error: 'ingreso' };
   if (!f) return { error: 'fecha' };
   if (!(monto > 0)) return { error: 'monto' };
   if (!conc && !cat) return { error: 'concepto' };
@@ -1684,11 +1687,11 @@ function drawImport() {
   const res = IMP.rows.map(filaMov), ok = res.filter(x => !x.error);
   const malas = res.length - ok.length;
   const prev = ok.slice(0, 5).map(x => '<tr><td>' + fDia(x.fecha) + '</td><td>' + esc(x.concepto || x.cat) + (x.cat && x.concepto ? '<div class="from">' + esc(x.cat) + '</div>' : '') + '</td><td class="m">' + (x.tipo === 'ingreso' ? '+' : '') + fmtX(x.monto).replace('$ ', '') + '</td></tr>').join('');
-  const motivo = malas ? (() => { const c = {}; res.forEach(x => { if (x.error) c[x.error] = (c[x.error] || 0) + 1; }); return Object.keys(c).map(k => c[k] + ' sin ' + (k === 'fecha' ? 'fecha válida' : k === 'monto' ? 'monto válido' : 'concepto')).join(', '); })() : '';
+  const motivo = malas ? (() => { const c = {}; res.forEach(x => { if (x.error) c[x.error] = (c[x.error] || 0) + 1; }); return Object.keys(c).map(k => k === 'ingreso' ? c[k] + (c[k] === 1 ? ' es ingreso' : ' son ingresos') : c[k] + ' sin ' + (k === 'fecha' ? 'fecha válida' : k === 'monto' ? 'monto válido' : 'concepto')).join(', '); })() : '';
   openSheetOrUpdate('<div class="grab" aria-hidden="true"></div><div class="ch"><b>Importar desde Excel</b></div>' +
     '<p class="sub2">Indicá qué columna es cada dato.</p>' +
     '<div class="im-m">' + IMP_CAMPOS.map(([k, t]) => '<label for="im-' + k + '">' + t + '</label><select id="im-' + k + '" data-k="' + k + '">' + opc(k) + '</select>').join('') + '</div>' +
-    (IMP.map.tipo == null ? '<div class="pills"><button class="pill' + (IMP.def === 'gasto' ? ' on' : '') + '" data-act="impDef" data-v="gasto">Son gastos</button><button class="pill' + (IMP.def === 'ingreso' ? ' on' : '') + '" data-act="impDef" data-v="ingreso">Son ingresos</button></div>' : '') +
+    (IMP.map.tipo == null && !sinIng(CUENTA) ? '<div class="pills"><button class="pill' + (IMP.def === 'gasto' ? ' on' : '') + '" data-act="impDef" data-v="gasto">Son gastos</button><button class="pill' + (IMP.def === 'ingreso' ? ' on' : '') + '" data-act="impDef" data-v="ingreso">Son ingresos</button></div>' : '') +
     (ok.length ? '<table class="im-p">' + prev + '</table>' : '') +
     '<p class="im-s">' + ok.length + ' de ' + res.length + ' filas se pueden importar' + (malas ? ' (' + motivo + ')' : '') + '.' + (ok.some(x => x.tipo === 'gasto') ? (allFijos().length ? ' Después te sugiero cuáles pueden ser gastos fijos.' : ' No hay gastos fijos registrados en esta cuenta para comparar: todos los gastos van como extras.') : '') + '</p>' +
     '<p class="err" id="cerr"></p>' +
@@ -1969,7 +1972,7 @@ function drawVer() {
   const p0 = $('.pane[data-p="0"]'), p1 = $('.pane[data-p="1"]');
   const ing = listQ('ingreso').filter(enMes).reduce((a, m) => a + m.monto, 0);
   const gas = listQ('gasto').filter(enMes).reduce((a, m) => a + m.monto, 0);
-  const sal = ing - gas;
+  const sal = ing - gas, solo = sinIng(CUENTA);
   const cx = combLista();
   const qt = quienTxt(), qn = qt ? '<div class="sub qn">' + I_USERS + '<span>' + esc(qt) + '</span></div>' : '';
   const cm = cx.length ? combMovs().filter(enMes) : [];
@@ -1979,15 +1982,16 @@ function drawVer() {
     ? '<div><span>' + esc(nomCta(CUENTA) + (quienAct().length ? '' : qEtq(CUENTA, qCuenta()))) + '</span><b>' + fmt(gas) + '</b></div>' +
       cx.map((c, i) => '<div><span>' + esc(etq(c)) + '</span><b>' + fmt(gxs[i]) + '</b></div>').join('') +
       '<div><span>Total</span><b>' + fmt(gtot) + '</b></div>'
+    : solo ? '<div><span>Gastos</span><b>' + fmt(gas) + '</b></div>'
     : '<div><span>Ingresos</span><b>' + fmt(ing) + '</b></div><div><span>Gastos</span><b>' + fmt(gas) + '</b></div>' +
       '<div><span>Saldo</span><b class="' + (sal < 0 ? 'neg' : '') + '">' + fmt(sal) + '</b></div>';
   const dif = cx.some(c => !mismosMeses(S.ms, c.ms || S.ms));
-  const nc = cx.length ? cx.length + 2 : 3;
+  const nc = cx.length ? cx.length + 2 : solo ? 1 : 3;
   // saldo acumulado de la cuenta (todos los meses): ingresos menos gastos, con el mismo filtro de personas
   const lIng = listQ('ingreso'), lGas = listQ('gasto');
   const delAnio = l => S.yg ? l.filter(m => m.fecha.startsWith(S.yg + '-')) : l;
   const sAcc = delAnio(lIng).reduce((a, m) => a + m.monto, 0) - delAnio(lGas).reduce((a, m) => a + m.monto, 0);
-  const saldoLn = lIng.length + lGas.length
+  const saldoLn = !solo && lIng.length + lGas.length
     ? '<div class="saldo"><span>Saldo' + (cx.length ? ' de ' + esc(nomCta(CUENTA)) : '') + (S.yg ? ' ' + S.yg : ' acumulado') + '</span><b class="' + (sAcc < 0 ? 'neg' : '') + '">' + fmt(sAcc) + '</b></div>'
     : '';
   p0.innerHTML = '<div class="strip"><div class="mt">' + esc(dif ? nomCta(CUENTA) + ' · ' + mesesTxt(S.ms) : mesesTxt(S.ms)) + '</div>' + qn +
@@ -2628,7 +2632,7 @@ async function hacerCompartida(id) {
     return o;
   });
   try {
-    await store.db.doc('shared/' + sid).set({ tipo: 'meta', n: c.n, creado: Date.now(), por: store.uid });
+    await store.db.doc('shared/' + sid).set(Object.assign({ tipo: 'meta', n: c.n, creado: Date.now(), por: store.uid }, c.sinIng ? { sinIng: true } : {}));
     if (!(await entrarComoMiembro(sid))) throw 0;
     const col = store.db.collection('shared/' + sid + '/m');
     for (let i = 0; i < nuevos.length; i += 15) await Promise.all(nuevos.slice(i, i + 15).map(o => col.doc(o.id).set(o)));
@@ -2652,7 +2656,7 @@ function askDeleteCuenta(id) {
   openSheet('<div class="ch"><b>¿Eliminar la cuenta «' + esc(c.n) + '»?</b></div>' +
     '<p class="sub2">' + (c.sid
       ? 'Salís de esta cuenta compartida. La otra persona la sigue teniendo y podés volver a unirte con el código.'
-      : 'Se borra con todos sus gastos e ingresos. No se puede deshacer.') + '</p>' +
+      : 'Se borra con todos sus gastos' + (c.sinIng ? '' : ' e ingresos') + '. No se puede deshacer.') + '</p>' +
     '<div class="acts"><button class="del" data-act="delcuenta" data-c="' + esc(id) + '">Eliminar</button>' +
     '<button class="link" data-act="closeSheet">Cancelar</button></div>');
 }
@@ -2672,6 +2676,9 @@ const ACTS = {
     const puede = true;   // siempre se ofrecen; si falta sesión o permiso, el aviso lo explica
     openSheet('<div class="ch"><b>Nueva cuenta</b></div><p class="sub2">Elegí un nombre para identificarla.</p>' +
       '<input class="fld" id="cuentaN" maxlength="20" autocomplete="off" enterkeyhint="done" placeholder="Nombre de la cuenta">' +
+      '<p class="sub2" style="margin:14px 2px 8px">¿Qué vas a anotar?</p>' +
+      '<div class="pills" id="tipoP"><button class="pill on" data-act="cuentaTipo" data-v="todo" aria-pressed="true">Gastos e ingresos</button>' +
+      '<button class="pill" data-act="cuentaTipo" data-v="gastos" aria-pressed="false">Solo gastos</button></div>' +
       (puede ? '<button class="tg" id="shareT" data-act="shareToggle"><i></i>Compartir con otra persona</button>' +
         '<p class="mini" id="shareH" hidden>Te doy un código para que la otra persona se una.</p>' : '') +
       '<p class="err" id="cerr"></p>' +
@@ -2680,6 +2687,9 @@ const ACTS = {
       '<button class="link" data-act="closeSheet">Cancelar</button></div>');
     const i = $('#cuentaN');
     if (i) i.addEventListener('keydown', e => { if (e.key === 'Enter') ACTS.cuentaCrear(); });
+  },
+  cuentaTipo: t => {
+    document.querySelectorAll('#tipoP .pill').forEach(b => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
   },
   shareToggle: () => {
     const b = $('#shareT'), h = $('#shareH');
@@ -2696,12 +2706,13 @@ const ACTS = {
     if (store.cuentas.length >= MAXC) { closeSheet(); return; }
     if (store.cuentas.some(c => norm(c.n) === norm(n))) { err.textContent = 'Ya tenés una cuenta con ese nombre.'; return; }
     const share = !!($('#shareT') && $('#shareT').classList.contains('on'));
+    const solo = !!document.querySelector('#tipoP .pill.on[data-v="gastos"]');
     let sid = null;
     if (share) {
       if (!store.db) { err.textContent = 'Para compartir tenés que tener conexión con tu cuenta.'; return; }
       if (bt) bt.disabled = true;
       sid = nuevoCodigo();
-      try { await store.db.doc('shared/' + sid).set({ tipo: 'meta', n, creado: Date.now(), por: store.uid || null }); if (!(await entrarComoMiembro(sid))) throw 0; }
+      try { await store.db.doc('shared/' + sid).set(Object.assign({ tipo: 'meta', n, creado: Date.now(), por: store.uid || null }, solo ? { sinIng: true } : {})); if (!(await entrarComoMiembro(sid))) throw 0; }
       catch (e) {
         if (bt) bt.disabled = false;
         err.textContent = 'No se pudo crear la cuenta compartida. Revisá tu conexión.';
@@ -2709,7 +2720,7 @@ const ACTS = {
       }
     }
     const id = IDS.find(x => !store.cuentas.some(c => c.id === x));
-    store.cuentas = store.cuentas.concat([sid ? { id, n, sid, t0: Date.now() } : { id, n, t0: Date.now() }]);
+    store.cuentas = store.cuentas.concat([Object.assign(sid ? { id, n, sid, t0: Date.now() } : { id, n, t0: Date.now() }, solo ? { sinIng: 1 } : {})]);
     ordenarCuentas();
     store.cfg[id] = { fijos: [], ing: [] };
     closeSheet();
@@ -2746,7 +2757,7 @@ const ACTS = {
     const n = (($('#uNom').value.trim().replace(/\s+/g, ' ')) || String(meta.n || 'Compartida')).slice(0, 20);
     if (store.cuentas.some(c => norm(c.n) === norm(n))) { err.textContent = 'Ya tenés una cuenta con ese nombre: escribí otro.'; $('#uNom').focus(); return; }
     const id = IDS.find(x => !store.cuentas.some(c => c.id === x));
-    store.cuentas = store.cuentas.concat([{ id, n, sid, t0: Date.now() }]);
+    store.cuentas = store.cuentas.concat([Object.assign({ id, n, sid, t0: Date.now() }, meta.sinIng ? { sinIng: 1 } : {})]);
     ordenarCuentas();
     store.cfg[id] = { fijos: [], ing: [] };
     closeSheet();
@@ -2791,7 +2802,7 @@ const ACTS = {
     const c = store.cuentas.find(x => x.id === t.dataset.c);
     if (!c) return;
     openSheet('<div class="ch"><b>Hacer compartida «' + esc(c.n) + '»</b></div>' +
-      '<p class="sub2">Todos los gastos e ingresos de esta cuenta pasan a una cuenta compartida. Te doy un código para que la otra persona se una y vea lo mismo..</p>' +
+      '<p class="sub2">Todos los gastos' + (c.sinIng ? '' : ' e ingresos') + ' de esta cuenta pasan a una cuenta compartida. Te doy un código para que la otra persona se una y vea lo mismo..</p>' +
       '<p class="err" id="cerr"></p>' +
       '<div class="acts"><button class="save" data-act="cuentaCompOk" data-c="' + esc(c.id) + '">Hacer compartida</button><button class="link" data-act="closeSheet">Cancelar</button></div>');
   },
@@ -2908,7 +2919,7 @@ const ACTS = {
     render();
     toast('Eliminado de la lista');
   },
-  ver: t => go('ver', { tipo: t.dataset.t, ms: [todayMes()], view: 0, selD: null, selB: null, yg: null, q: '', comb: [], cq: [], quien: [] }),
+  ver: t => t.dataset.t === 'ingreso' && sinIng(CUENTA) ? 0 : go('ver', { tipo: t.dataset.t, ms: [todayMes()], view: 0, selD: null, selB: null, yg: null, q: '', comb: [], cq: [], quien: [] }),
   importar: () => abrirImport(),
   impDef: t => { IMP.def = t.dataset.v; drawImport(); },
   impOk: t => analizarImport(t),
