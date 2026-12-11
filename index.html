@@ -1856,9 +1856,7 @@ async function leerArchivo(f) {
 }
 function abrirImport() {
   IMP = null;
-  const n = CUENTA === 'a' ? 'Principal' : cuentaNombre(CUENTA);
   openSheet('<div class="grab" aria-hidden="true"></div><div class="ch"><b>Importar desde Excel</b></div>' +
-    '<p class="sub2">Elegí un archivo Excel (.xlsx) o CSV, con el formato que tenga: la app busca sola la fecha, el monto y el concepto. Los movimientos se suman a «' + esc(n) + '».</p>' +
     '<div class="ef"><label class="lbl" for="impNota">Contexto para Gemini (opcional)</label><textarea class="fld" id="impNota" rows="2" maxlength="400" autocomplete="off" placeholder="Por ejemplo: es el resumen de mi tarjeta; los montos negativos son pagos"></textarea></div>' +
     '<label class="im-f">Elegir archivo<input type="file" id="impFile" accept=".xlsx,.xlsm,.csv,.txt,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>' +
     '<p class="err" id="cerr" style="margin-top:10px"></p><div class="acts"><button class="link" data-act="closeSheet">Cancelar</button></div>');
