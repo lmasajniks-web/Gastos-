@@ -33,7 +33,7 @@ const $ = s => document.querySelector(s);
 
 /* ---------- IA (Gemini) para categorizar gastos ---------- */
 // App Check: prueba que los pedidos a Gemini vienen de esta app. Va la clave del sitio de reCAPTCHA (v3 o Enterprise).
-const APPCHECK = { tipo: 'v3', clave: '6LcAY0UuAAAAAHNgBuwEQ1nPLOMFqowgNiQOZUkk' };
+const APPCHECK = { tipo: 'enterprise', clave: '6LcAY0UuAAAAAHNgBuwEQ1nPLOMFqowgNiQOZUkk' };
 if (APPCHECK.clave) {
   try {
     const provider = APPCHECK.tipo === 'enterprise' ? new ReCaptchaEnterpriseProvider(APPCHECK.clave) : new ReCaptchaV3Provider(APPCHECK.clave);
