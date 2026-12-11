@@ -1854,7 +1854,11 @@ async function hacerImport() {
       if (sid && store.uid) { m.pag = store.uid; m.par = [store.uid]; }
     }
     n++;
-    if (store.all.some(q => q.id === m.id) || (sid && ((store.shd[sid] || {}).list || []).some(q => q.id === m.id))) continue;
+    const ya = (sid ? ((store.shd[sid] || {}).list || []) : store.all).find(q => q.id === m.id);
+    if (ya) {   // ya estaba (se importó antes): si no tenía marca de archivo, se la pone para poder borrarlo junto
+      if (!ya.imp) await cambiarMov(ya, { imp: lote, impN: IMP.nombre, impF: base });
+      continue;
+    }
     if (btn) btn.textContent = 'Importando ' + n + ' de ' + ok.length + '…';
     await addMov(m);
   }
