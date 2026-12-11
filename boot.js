@@ -4,7 +4,8 @@ import {
   GoogleAuthProvider, signInWithPopup, createUserWithEmailAndPassword, signInWithEmailAndPassword,
   sendPasswordResetEmail, updateProfile, onAuthStateChanged, signOut,
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
-  collection, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, onSnapshot, terminate, clearIndexedDbPersistence
+  collection, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, onSnapshot, terminate, clearIndexedDbPersistence,
+  getAI, getGenerativeModel, GoogleAIBackend, initializeAppCheck, ReCaptchaEnterpriseProvider
 } from './fb.js';
 
 const firebaseConfig = {
@@ -29,6 +30,31 @@ try {
 }
 
 const $ = s => document.querySelector(s);
+
+/* ---------- IA (Gemini) para categorizar gastos ---------- */
+// Si Firebase pide App Check para la IA, acá va la clave de reCAPTCHA Enterprise del proyecto.
+const APPCHECK_KEY = '';
+if (APPCHECK_KEY) { try { initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(APPCHECK_KEY), isTokenAutoRefreshEnabled: true }); } catch (e) {} }
+const MODELOS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'];
+let ai = null, mi = 0;
+const SAMPLE = {
+  json: async (prompt, opts) => {
+    const pedir = async () => {
+      ai = ai || getAI(app, { backend: new GoogleAIBackend() });
+      for (; mi < MODELOS.length; mi++) {
+        try {
+          const model = getGenerativeModel(ai, { model: MODELOS[mi], generationConfig: { responseMimeType: 'application/json', temperature: 0 } });
+          const r = await model.generateContent(prompt + ' Respondé solo con JSON.');
+          return JSON.parse(r.response.text());
+        } catch (e) { if (!/not.?found|404|not supported|unsupported/i.test(String(e && e.message))) throw e; }
+      }
+      throw new Error('sin modelo');
+    };
+    const sig = opts && opts.signal;
+    if (!sig) return pedir();
+    return Promise.race([pedir(), new Promise((_, no) => { if (sig.aborted) no(new Error('abort')); sig.addEventListener('abort', () => no(new Error('abort'))); })]);
+  }
+};
 
 /* ---------- la base de datos, con la misma forma que usa la app ---------- */
 // Sin conexión, una escritura queda guardada en el teléfono y se sube sola después: no se espera a que llegue.
@@ -151,7 +177,7 @@ function arrancar(user) {
   } catch (e) {}
   window.__cuenta = user.email || user.displayName || '';
   const USER = { id: async () => user.uid, can: async () => true };
-  window.claude = { use: async n => n === 'db' ? DB : n === 'user' ? USER : null };
+  window.claude = { use: async n => n === 'db' ? DB : n === 'user' ? USER : n === 'sample' ? SAMPLE : null };
   $('#login').hidden = true;
   $('#cargando').hidden = true;
   const s = document.createElement('script');
