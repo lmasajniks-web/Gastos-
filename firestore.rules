@@ -1,0 +1,45 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+
+    // Datos privados de cada persona: solo los lee y escribe esa persona.
+    match /data/users/{uid}/{docId} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Cuentas compartidas. El código funciona como invitación:
+    // quien lo tiene puede ver que existe y anotarse; nadie puede listar los códigos.
+    match /shared/{sid} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.tipo == 'meta'
+        && request.resource.data.por == request.auth.uid;
+      allow update, delete: if signedIn() && resource.data.por == request.auth.uid;
+
+      match /m/{docId} {
+        function esMiembro() {
+          return exists(path('/databases/' + database + '/documents/shared/' + sid + '/m/u-' + request.auth.uid));
+        }
+        function esSuFicha() {
+          return docId == 'u-' + request.auth.uid;
+        }
+        function esFicha() {
+          return docId.matches('u-.*');
+        }
+        // solo los miembros leen la cuenta
+        allow read: if signedIn() && esMiembro();
+        // cada uno escribe su propia ficha de miembro (así se anota con el código);
+        // los movimientos y la configuración los escriben los miembros
+        allow create, update: if signedIn() && (
+          esSuFicha()
+            ? request.resource.data.uid == request.auth.uid
+              && exists(path('/databases/' + database + '/documents/shared/' + sid))
+            : (!esFicha() && esMiembro())
+        );
+        allow delete: if signedIn() && !esFicha() && esMiembro();
+      }
+    }
+  }
+}
