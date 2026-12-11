@@ -353,7 +353,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-o
 .sheet{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;opacity:0;transition:opacity .2s ease,background .2s ease}
 .sheet[hidden]{display:none}
 .sheet.open{opacity:1}
-.card{width:100%;max-width:520px;background:var(--sheet);border-radius:26px 26px 0 0;border-top:1px solid var(--line);padding:16px 16px 26px;transform:translateY(28px);transition:transform .25s var(--ease)}
+.card{width:100%;max-width:520px;max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;background:var(--sheet);border-radius:26px 26px 0 0;border-top:1px solid var(--line);padding:16px 16px 26px;transform:translateY(28px);transition:transform .25s var(--ease)}
 .sheet.open .card{transform:none}
 .ch{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
 .ch b{font-size:17px}
@@ -1502,7 +1502,7 @@ function lastFijo(tipo, cat) {
   return best;
 }
 function drawSplit() {
-  const el = $('#split');
+  const el = $('#eSplit') || $('#split');   // #eSplit: al editar un gasto ya cargado
   if (!el) return;
   const sid = sidOf(CUENTA), mem = sid ? miembros(sid) : [];
   let h = '';
@@ -2528,11 +2528,17 @@ function abrirEdicion(id) {
     '<div><label class="lbl" for="eMonto">Monto</label><input class="fld m2" id="eMonto" inputmode="decimal" autocomplete="off" placeholder="$ 0" value="' + esc(mt) + '"><div class="prev" id="ePrev"></div></div>' +
     '<div class="ef"><label class="lbl" for="eConc">Concepto' + (m.clase === 'extra' ? '' : ' (opcional)') + '</label><input class="fld" id="eConc" autocomplete="off" enterkeyhint="done" value="' + esc(m.concepto || '') + '"></div>' +
     '<div class="ef"><label class="lbl" for="eFecha">Fecha</label><input class="fld" type="date" id="eFecha" value="' + esc(m.fecha) + '"></div>' +
+    '<div class="split ef" id="eSplit"></div>' +
     '<p class="err" id="cerr"></p>' +
     '<div class="acts"><button class="save" id="eSave" data-act="editOk" data-id="' + esc(m.id) + '">Guardar</button><button class="link" data-act="closeSheet">Cancelar</button>' +
     '<button class="delbtn" data-act="editDel" data-id="' + esc(m.id) + '">' + I_TRASH + (ing ? 'Eliminar ingreso' : 'Eliminar gasto') + '</button></div>');
   const mi = $('#eMonto'), pv = $('#ePrev'), bt = $('#eSave'), cn = $('#eConc');
   if (!mi || !pv || !bt) return;
+  // quién pagó y para quién: se muestran los valores actuales del gasto (si no tiene, los de siempre: pagó vos, para todos)
+  S.tocado = false;
+  S.pag = m.pag ? String(m.pag) : null;
+  S.par = Array.isArray(m.par) && m.par.length ? m.par.map(String) : null;
+  if (ing) { const sp = $('#eSplit'); if (sp) sp.remove(); } else drawSplit();
   const sync = () => {
     const raw = mi.value.trim(), v = parseMonto(raw), z = raw !== '' && v === 0;
     pv.textContent = z ? 'Se va a eliminar.' : v > 0 ? fmtX(v) : 'Con $ 0 se elimina.';
@@ -2583,9 +2589,21 @@ async function guardarEdicion(t) {
   if (m.clase === 'extra' && !concepto) { err.textContent = 'Escribí un concepto.'; $('#eConc').focus(); return; }
   const fecha = ($('#eFecha').value || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || ymd(parseF(fecha)) !== fecha) { err.textContent = 'Elegí una fecha.'; return; }
-  if (monto === m.monto && concepto === (m.concepto || '') && fecha === m.fecha) { closeSheet(); return; }
+  const cambios = { monto, concepto, fecha };
+  let reparto = false;
+  const sidE = sidOf(CUENTA), spl = $('#eSplit');
+  if (S.tocado && sidE && m.tipo === 'gasto' && spl && spl.children.length) {
+    const mem = miembros(sidE).map(x => x.uid);
+    const par = mem.filter(u => (S.par || []).includes(u));
+    const pag = mem.includes(S.pag) ? S.pag : null;
+    if (pag && par.length) {
+      const igual = String(m.pag || '') === pag && Array.isArray(m.par) && m.par.length === par.length && par.every(u => m.par.map(String).includes(u));
+      if (!igual) { Object.assign(cambios, { pag, par }); reparto = true; }
+    }
+  }
+  if (!reparto && monto === m.monto && concepto === (m.concepto || '') && fecha === m.fecha) { closeSheet(); return; }
   t.disabled = true;
-  const ok = await cambiarMov(m, { monto, concepto, fecha });
+  const ok = await cambiarMov(m, cambios);
   closeSheet(); refrescarVer();
   if (ok) toast('Cambios guardados');
 }
@@ -2887,8 +2905,9 @@ const ACTS = {
     if (cb) setTimeout(cb, 260);
   },
   saldos: () => conNombre(() => go('saldos')),
-  pag: t => { S.pag = t.dataset.u; drawSplit(); },
+  pag: t => { S.pag = t.dataset.u; S.tocado = true; drawSplit(); },
   par: t => {
+    S.tocado = true;
     const u = t.dataset.u, a = S.par || [];
     if (a.includes(u)) { if (a.length > 1) S.par = a.filter(x => x !== u); }
     else S.par = a.concat([u]);
