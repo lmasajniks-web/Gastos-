@@ -2299,7 +2299,7 @@ function drawVer() {
 function vacioVer(txt) {
   const g = S.tipo === 'gasto';
   return '<div class="empty"><p>' + txt + '</p>' +
-    (g || !sinIng(CUENTA) ? '<button class="txtbtn" data-act="go" data-to="' + (g ? 'addChoice' : 'ingresos') + '">' + (g ? 'Agregar gasto' : 'Agregar ingreso') + '</button>' : '') + '</div>';
+    (g || !sinIng(CUENTA) ? '<button class="txtbtn" data-act="go" data-to="' + (g ? 'addChoice' : 'ingresos') + '">' + 'Agregar</button>' : '') + '</div>';
 }
 function drawDonut() {
   const cw = $('#st0 .cw');
