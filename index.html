@@ -511,7 +511,7 @@ function derive() {
   const order = f => [...f.keys()].sort((a, b) => f.get(a) - f.get(b) || a.localeCompare(b));
   D.extra = order(fe);
   D.inc = order(fi);
-  D.sig = sigMem() + '|' + store.list.map(m => m.id + ':' + m.monto + ':' + m.fecha + ':' + (m.concepto || '') + ':' + (m.pag || '')).sort().join(',') +
+  D.sig = sigMem() + '|' + store.list.map(m => m.id + ':' + m.monto + ':' + m.fecha + ':' + (m.concepto || '') + ':' + (m.pag || '') + ':' + (m.categoria || '') + ':' + (m.clase || '')).sort().join(',') +
     (cx.length ? '|' + cx.map(c => c.id + (c.q || []).join('+')).join(',') + ':' + cm.map(m => m.id + ':' + m.monto + ':' + m.fecha + ':' + (m.concepto || '')).sort().join(',') : '');
 }
 function slotOf(tipo, cat) {
@@ -2796,15 +2796,52 @@ function refrescarVer() {
   if (kB && BAR.map.has(kB)) selectBar(kB);
   syncTabs();
 }
+// cambiar de categoría al editar: a una que ya existe (fija o de otros gastos) o a una nueva.
+// Las categorías que no son fijas salen de los gastos que tienen: si una se queda sin gastos, desaparece sola.
+let EDCAT = null;
+const claseDe = c => EDCAT && EDCAT.ing ? 'ingreso' : allFijos().some(f => norm(f) === norm(c)) ? 'fijo' : 'extra';
+function iniCatEdit(m) {
+  const ing = m.tipo === 'ingreso';
+  const fj = ing ? allIngCats() : allFijos();
+  const ex = [...new Set(list(ing ? 'ingreso' : 'gasto').filter(x => ing || x.clase !== 'fijo').map(x => x.categoria).filter(Boolean))]
+    .filter(c => !fj.some(f => norm(f) === norm(c))).sort((a, b) => a.localeCompare(b));
+  const cats = fj.concat(ex);
+  if (m.categoria && !cats.some(c => norm(c) === norm(m.categoria))) cats.push(m.categoria);
+  EDCAT = { id: m.id, ing, cats, cat: m.categoria || '', cat0: m.categoria || '', clase0: m.clase, nueva: false, txt: '', tocado: false };
+  drawCatEdit();
+}
+function drawCatEdit() {
+  const el = $('#eCatBox');
+  if (!el || !EDCAT) return;
+  const E = EDCAT;
+  el.innerHTML = '<span class="lbl">Categoría</span><div class="pills">' +
+    E.cats.map(c => { const on = !E.nueva && norm(c) === norm(E.cat); return '<button type="button" class="pill' + (on ? ' on' : '') + '" data-act="eCat" data-c="' + esc(c) + '" aria-pressed="' + on + '">' + esc(c) + '</button>'; }).join('') +
+    '<button type="button" class="pill' + (E.nueva ? ' on' : '') + '" data-act="eCatNueva" aria-pressed="' + E.nueva + '">+ Nueva</button></div>' +
+    (E.nueva ? '<input class="fld ef" id="eCatN" maxlength="28" autocomplete="off" enterkeyhint="done" placeholder="Nombre de la categoría" value="' + esc(E.txt) + '">' : '');
+  const n = $('#eCatN');
+  if (n) {
+    n.addEventListener('input', () => { E.txt = n.value; const er = $('#cerr'); if (er) er.textContent = ''; concLbl(); });
+    n.addEventListener('keydown', e => { if (e.key === 'Enter') n.blur(); });
+  }
+  concLbl();
+}
+// con categoría de extras el concepto es obligatorio; con fijas o ingresos, opcional
+function concLbl() {
+  const l = $('#eConcL'), E = EDCAT;
+  if (!l || !E) return;
+  const c = E.nueva ? E.txt : E.cat;
+  const clase = !E.tocado || (!E.nueva && norm(c) === norm(E.cat0)) ? E.clase0 : E.ing ? 'ingreso' : claseDe(c);
+  l.textContent = 'Concepto' + (clase === 'extra' ? '' : ' (opcional)');
+}
 function abrirEdicion(id) {
   const m = buscarMov(id);
   if (!m) return;
   const ing = m.tipo === 'ingreso';
   const mt = (Math.round(m.monto * 100) / 100).toString().replace('.', ',');
   openSheet('<div class="ch"><b>' + (ing ? 'Editar ingreso' : 'Editar gasto') + '</b></div>' +
-    '<p class="sub2">' + esc(m.categoria || '') + '</p>' +
     '<div><label class="lbl" for="eMonto">Monto</label><input class="fld m2" id="eMonto" inputmode="decimal" autocomplete="off" placeholder="$ 0" value="' + esc(mt) + '"><div class="prev" id="ePrev"></div></div>' +
-    '<div class="ef"><label class="lbl" for="eConc">Concepto' + (m.clase === 'extra' ? '' : ' (opcional)') + '</label><input class="fld" id="eConc" autocomplete="off" enterkeyhint="done" value="' + esc(m.concepto || '') + '"></div>' +
+    '<div class="ef"><label class="lbl" id="eConcL" for="eConc">Concepto' + (m.clase === 'extra' ? '' : ' (opcional)') + '</label><input class="fld" id="eConc" autocomplete="off" enterkeyhint="done" value="' + esc(m.concepto || '') + '"></div>' +
+    '<div class="ef" id="eCatBox"></div>' +
     '<div class="ef"><label class="lbl" for="eFecha">Fecha</label><input class="fld" type="date" id="eFecha" value="' + esc(m.fecha) + '"></div>' +
     '<div class="split ef" id="eSplit"></div>' +
     '<p class="err" id="cerr"></p>' +
@@ -2812,6 +2849,7 @@ function abrirEdicion(id) {
     '<button class="delbtn" data-act="editDel" data-id="' + esc(m.id) + '">' + I_TRASH + (ing ? 'Eliminar ingreso' : 'Eliminar gasto') + '</button></div>');
   const mi = $('#eMonto'), pv = $('#ePrev'), bt = $('#eSave'), cn = $('#eConc');
   if (!mi || !pv || !bt) return;
+  iniCatEdit(m);
   // quién pagó y para quién: se muestran los valores actuales del gasto (si no tiene, los de siempre: pagó vos, para todos)
   S.tocado = false;
   S.pag = m.pag ? String(m.pag) : null;
@@ -2864,10 +2902,21 @@ async function guardarEdicion(t) {
   const monto = Math.round(v * 100) / 100;
   if (!(monto > 0)) { err.textContent = 'Ingresá un monto mayor a cero.'; $('#eMonto').focus(); return; }
   const concepto = ($('#eConc').value || '').trim();
-  if (m.clase === 'extra' && !concepto) { err.textContent = 'Escribí un concepto.'; $('#eConc').focus(); return; }
+  // categoría elegida (solo si la tocó): puede cambiar de fija a extra o al revés
+  let cat = m.categoria, clase = m.clase, catCambio = false;
+  if (EDCAT && EDCAT.id === m.id && EDCAT.tocado) {
+    let c = EDCAT.nueva ? EDCAT.txt : EDCAT.cat;
+    if (EDCAT.nueva) {
+      if (!c.replace(/[^\p{L}\p{N}]/gu, '')) { err.textContent = 'Escribí el nombre de la categoría.'; const n = $('#eCatN'); if (n) n.focus(); return; }
+      c = canonCat(c, EDCAT.cats);
+    }
+    if (norm(c) !== norm(m.categoria || '')) { cat = c; clase = claseDe(c); catCambio = true; }
+  }
+  if (clase === 'extra' && !concepto) { err.textContent = 'Escribí un concepto.'; $('#eConc').focus(); return; }
   const fecha = ($('#eFecha').value || '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || ymd(parseF(fecha)) !== fecha) { err.textContent = 'Elegí una fecha.'; return; }
   const cambios = { monto, concepto, fecha };
+  if (catCambio) Object.assign(cambios, { categoria: cat, clase });
   let reparto = false;
   const sidE = sidOf(CUENTA), spl = $('#eSplit');
   if (S.tocado && sidE && m.tipo === 'gasto' && spl && spl.children.length) {
@@ -2879,7 +2928,7 @@ async function guardarEdicion(t) {
       if (!igual) { Object.assign(cambios, { pag, par }); reparto = true; }
     }
   }
-  if (!reparto && monto === m.monto && concepto === (m.concepto || '') && fecha === m.fecha) { closeSheet(); return; }
+  if (!reparto && !catCambio && monto === m.monto && concepto === (m.concepto || '') && fecha === m.fecha) { closeSheet(); return; }
   t.disabled = true;
   const ok = await cambiarMov(m, cambios);
   closeSheet(); refrescarVer();
@@ -3160,6 +3209,8 @@ const ACTS = {
   editDel: t => pedirBorrar(t.dataset.id),
   editDelOk: t => borrarMov(t),
   editOk: t => guardarEdicion(t),
+  eCat: t => { if (!EDCAT) return; EDCAT.cat = t.dataset.c; EDCAT.nueva = false; EDCAT.tocado = true; const er = $('#cerr'); if (er) er.textContent = ''; drawCatEdit(); },
+  eCatNueva: () => { if (!EDCAT) return; EDCAT.nueva = true; EDCAT.tocado = true; drawCatEdit(); const n = $('#eCatN'); if (n) n.focus(); },
   cambiarNombre: t => pedirNombre(t.dataset.s, null, false),
   nombreOk: async t => {
     const sid = t && t.dataset.s, i = $('#yoN'), err = $('#cerr');
