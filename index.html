@@ -388,6 +388,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-o
 .pill.us.solo{padding:0 14px}
 .pill.us.open{border-color:rgba(51,140,237,.55)}
 .pill.us span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.av{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;margin-right:6px;font-size:10px;font-weight:700;font-style:normal;line-height:1;color:#06080c;vertical-align:middle;flex:none}
+.who{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;margin-top:6px;font-size:12px;color:var(--muted)}
+.who span{display:inline-flex;align-items:center}
+.who .av{margin-right:5px}
 .cb-q{margin-top:10px}
 /* carrusel: un calendario por cuenta, se desliza de costado */
 .car{display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;margin:0 -16px}
@@ -505,7 +509,7 @@ function derive() {
   const order = f => [...f.keys()].sort((a, b) => f.get(a) - f.get(b) || a.localeCompare(b));
   D.extra = order(fe);
   D.inc = order(fi);
-  D.sig = store.list.map(m => m.id + ':' + m.monto + ':' + m.fecha + ':' + (m.concepto || '')).sort().join(',') +
+  D.sig = sigMem() + '|' + store.list.map(m => m.id + ':' + m.monto + ':' + m.fecha + ':' + (m.concepto || '') + ':' + (m.pag || '')).sort().join(',') +
     (cx.length ? '|' + cx.map(c => c.id + (c.q || []).join('+')).join(',') + ':' + cm.map(m => m.id + ':' + m.monto + ':' + m.fecha + ':' + (m.concepto || '')).sort().join(',') : '');
 }
 function slotOf(tipo, cat) {
@@ -678,6 +682,21 @@ const miembros = sid => {
 };
 const yoEn = sid => miembros(sid).find(x => x.uid === store.uid) || null;
 const nomDe = (sid, u) => u === store.uid ? 'Vos' : ((miembros(sid).find(x => x.uid === u) || {}).n || 'Alguien');
+/* circulito con la inicial de cada persona (color fijo según su lugar en la cuenta) para ver de quién es cada gasto */
+const avHTML = (i, n) => '<i class="av" style="background:' + (i >= 0 ? PAL[i % PAL.length] : '#4a5160') + '">' + esc(n ? Array.from(n)[0].toUpperCase() : '?') + '</i>';
+const avUid = (sid, u) => {
+  const mem = miembros(sid);
+  if (mem.length < 2) return '';
+  const i = mem.findIndex(x => x.uid === String(u));
+  return avHTML(i, i >= 0 ? mem[i].n : '');
+};
+const avatar = m => { const sid = m._ext ? null : sidOf(CUENTA), u = m.pag || m.por; return sid && u ? avUid(sid, u) : ''; };
+const memLegend = () => {
+  const sid = sidOf(CUENTA), mem = sid ? miembros(sid) : [];
+  if (mem.length < 2) return '';
+  return '<div class="who">' + mem.map((x, i) => '<span>' + avHTML(i, x.n) + esc(x.n) + (x.uid === store.uid ? ' (vos)' : '') + '</span>').join('') + '</div>';
+};
+const sigMem = () => { const sid = sidOf(CUENTA); return sid ? miembros(sid).map(x => x.uid + x.n).join(',') : ''; };
 // reparto en centavos: cada gasto se divide entre quienes participan; lo que sobra se asigna siempre igual para que todos vean lo mismo
 function saldosDe(sid) {
   const bal = new Map();
@@ -1530,7 +1549,7 @@ function saldosInner() {
   };
   return '<h1 class="h1">Saldos</h1><p class="when">' + esc(cuentaNombre(CUENTA)) + '</p>' +
     (filas.length ? '<div><p class="sd-t">Balance de cada uno</p>' + filas.map(x =>
-      '<div class="sd-r"><b>' + esc(nomDe(sid, x.u)) + '</b><span class="' + (x.c > 0 ? 'pos' : x.c < 0 ? 'neg' : '') + '">' + (x.c > 0 ? '+' : x.c < 0 ? '−' : '') + fmtX(Math.abs(x.c) / 100) + '</span></div>').join('') + '</div>' : '') +
+      '<div class="sd-r"><b>' + avUid(sid, x.u) + esc(nomDe(sid, x.u)) + '</b><span class="' + (x.c > 0 ? 'pos' : x.c < 0 ? 'neg' : '') + '">' + (x.c > 0 ? '+' : x.c < 0 ? '−' : '') + fmtX(Math.abs(x.c) / 100) + '</span></div>').join('') + '</div>' : '') +
     '<div><p class="sd-t">Para saldar las cuentas</p>' +
     (pagos.length ? pagos.map(p => '<div class="sd-p">' + frase(p) + '</div>').join('')
       : '<p class="sd-ok">' + (hay ? 'Está todo saldado.' : 'Cuando cargues gastos con reparto, acá vas a ver quién le debe a quién.') + '</p>') + '</div>';
@@ -1965,7 +1984,7 @@ async function unzip(buf) {
 function tableHTML(title, color, items, ymdFull, withCat) {
   const total = items.reduce((a, m) => a + m.monto, 0);
   const rows = items.slice().sort(byFecha).map(m =>
-    '<tr' + (m._ext ? '' : ' data-act="editMov" data-id="' + esc(m.id) + '"') + '>' + (withCat ? '<td><i class="dt" style="background:' + (esExtra(m) ? EXTRAS_C : colorOf(S.tipo, m.categoria)) + '"></i>' + esc(m.categoria) + '</td>' : '') + '<td>' + esc(conc(m)) + (m._ext ? '<div class="from">' + esc(m._ext) + '</div>' : '') + '</td><td class="m">' + fmtX(m.monto).replace('$ ', '') + '</td><td class="f">' + (ymdFull === 'yy' ? fYY(m.fecha) : ymdFull ? fFull(m.fecha) : fDia(m.fecha)) + '</td></tr>').join('');
+    '<tr' + (m._ext ? '' : ' data-act="editMov" data-id="' + esc(m.id) + '"') + '>' + (withCat ? '<td><i class="dt" style="background:' + (esExtra(m) ? EXTRAS_C : colorOf(S.tipo, m.categoria)) + '"></i>' + esc(m.categoria) + '</td>' : '') + '<td>' + avatar(m) + esc(conc(m)) + (m._ext ? '<div class="from">' + esc(m._ext) + '</div>' : '') + '</td><td class="m">' + fmtX(m.monto).replace('$ ', '') + '</td><td class="f">' + (ymdFull === 'yy' ? fYY(m.fecha) : ymdFull ? fFull(m.fecha) : fDia(m.fecha)) + '</td></tr>').join('');
   return '<div class="tbl" style="--c:' + color + '"><div class="th"><b>' + esc(title) + '</b><span>' + fmt(total) + '</span></div>' +
     '<div class="ts"><table><thead><tr>' + (withCat ? '<th>Categoría</th>' : '') + '<th>Concepto</th><th class="m">Monto</th><th class="f">Fecha</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
 }
@@ -2000,12 +2019,12 @@ function drawVer() {
   const saldoLn = !solo && lIng.length + lGas.length
     ? '<div class="saldo"><span>Saldo' + (cx.length ? ' de ' + esc(nomCta(CUENTA)) : '') + (S.yg ? ' ' + S.yg : ' acumulado') + '</span><b class="' + (sAcc < 0 ? 'neg' : '') + '">' + fmt(sAcc) + '</b></div>'
     : '';
-  p0.innerHTML = '<div class="strip"><div class="mt">' + esc(dif ? nomCta(CUENTA) + ' · ' + mesesTxt(S.ms) : mesesTxt(S.ms)) + '</div>' + qn +
+  p0.innerHTML = '<div class="strip"><div class="mt">' + esc(dif ? nomCta(CUENTA) + ' · ' + mesesTxt(S.ms) : mesesTxt(S.ms)) + '</div>' + qn + memLegend() +
     (cx.length ? '<div class="sub">Combinado con ' + cx.map(c => esc(etq(c)) + (dif ? ' · ' + esc(mesesTxt(c.ms || S.ms)) : '')).join(', ') + '</div>' : '') +
     (dif ? '<div class="sub sw">Los meses no coinciden entre las cuentas</div>' : '') +
     '<div class="cells n' + nc + '" style="--n:' + nc + '">' + celdas + '</div></div>' +
     '<div class="stage row" id="st0"><div class="cw" data-act="bg"></div><div class="tp" id="tp0"></div></div>';
-  p1.innerHTML = '<div class="strip"><div class="mt">' + (S.tipo === 'gasto' ? 'Gastos' : 'Ingresos') + ' por mes</div><div class="sub">' + (S.yg ? 'Año ' + S.yg : 'Últimos 12 meses') + (cx.length ? ' · combinado con ' + esc(cx.map(c => nomCta(c.id)).join(', ')) : '') + '</div>' + qn + saldoLn + '</div>' +
+  p1.innerHTML = '<div class="strip"><div class="mt">' + (S.tipo === 'gasto' ? 'Gastos' : 'Ingresos') + ' por mes</div><div class="sub">' + (S.yg ? 'Año ' + S.yg : 'Últimos 12 meses') + (cx.length ? ' · combinado con ' + esc(cx.map(c => nomCta(c.id)).join(', ')) : '') + '</div>' + qn + memLegend() + saldoLn + '</div>' +
     '<div class="stage col" id="st1"><div class="cw" data-act="bg"></div><div class="tp" id="tp1"></div></div>';
   drawDonut();
   drawBars();
@@ -2230,7 +2249,7 @@ function searchUI() {
   const found = listVer(S.tipo).filter(m => norm(m.concepto).includes(n) || norm(m.categoria).includes(n)).sort(byFecha);
   const shown = found.slice(0, 300);
   res.innerHTML = '<div class="rc">' + (found.length ? found.length + (found.length === 1 ? ' resultado' : ' resultados') : 'Sin resultados para “' + esc(S.q.trim()) + '”') + '</div>' +
-    shown.map(m => '<div class="rr"' + (m._ext ? '' : ' data-act="editMov" data-id="' + esc(m.id) + '"') + '><span class="bar2" style="background:' + colorOf(S.tipo, m.categoria) + '"></span><div><div class="t">' + esc(conc(m) || m.categoria) + '</div>' +
+    shown.map(m => '<div class="rr"' + (m._ext ? '' : ' data-act="editMov" data-id="' + esc(m.id) + '"') + '><span class="bar2" style="background:' + colorOf(S.tipo, m.categoria) + '"></span><div><div class="t">' + avatar(m) + esc(conc(m) || m.categoria) + '</div>' +
       subLinea(m) + '</div><div class="r"><b>' + fmtX(m.monto) + '</b><span>' + fFull(m.fecha) + '</span></div></div>').join('');
 }
 
