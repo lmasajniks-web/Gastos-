@@ -158,7 +158,79 @@ function arrancar(user) {
   s.textContent = $('#appsrc').textContent;
   document.body.appendChild(s);
   arrancada = true;
+  const pk = leerImport();
+  if (pk) importar(user, pk);
 }
+/* ---------- importar datos de la versión anterior (link con #importar=...) ---------- */
+function leerImport() {
+  const h = location.hash;
+  if (h.indexOf('#importar=') !== 0) return null;
+  try {
+    const b = h.slice(10).replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(b + '==='.slice((b.length + 3) % 4));
+    const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+    return o && Array.isArray(o.docs) ? o : null;
+  } catch (e) { return null; }
+}
+function quitarHash() { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
+function ventana(html) {
+  let w = $('#impW');
+  if (!w) { w = document.createElement('div'); w.id = 'impW'; document.body.appendChild(w); }
+  w.innerHTML = '<div class="imp-c">' + html + '</div>';
+  return w;
+}
+const escH = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+async function importar(user, pk) {
+  const base = 'data/users/' + user.uid;
+  const movs = pk.docs.filter(d => d.data && d.data.monto != null);
+  const ctas = ((pk.docs.find(d => d.id === 'cfg-cuentas') || {}).data || {}).cuentas || [];
+  const w = ventana('<b>Importar tus datos</b><p>Se van a sumar a esta cuenta <b>' + movs.length + ' movimientos</b>' +
+    (ctas.length ? ' y las cuentas <b>' + ctas.map(c => escH(c.n)).join(', ') + '</b>' : '') + '.</p>' +
+    '<button class="save" id="impOk">Importar</button><button class="link" id="impNo">Cancelar</button><p class="err" id="impErr"></p>');
+  $('#impNo').onclick = () => { w.remove(); quitarHash(); };
+  $('#impOk').onclick = async () => {
+    $('#impOk').disabled = true; $('#impOk').textContent = 'Importando…';
+    try {
+      // cuentas: se suman a las que ya existan; si un lugar está ocupado, va al siguiente libre
+      const prev = await getDoc(doc(fs, base + '/cfg-cuentas'));
+      const ya = prev.exists() && Array.isArray(prev.data().cuentas) ? prev.data().cuentas : [];
+      const libres = ['p', 'q', 'r'].filter(x => !ya.some(c => c.id === x));
+      const mapa = {}, nuevas = [];
+      for (const c of ctas) {
+        const igual = ya.find(x => String(x.n).toLowerCase() === String(c.n).toLowerCase() && !x.sid);
+        if (igual) { mapa[c.id] = igual.id; continue; }
+        const id = libres.includes(c.id) ? c.id : libres[0];
+        if (!id) continue;
+        libres.splice(libres.indexOf(id), 1);
+        mapa[c.id] = id; nuevas.push(Object.assign({}, c, { id }));
+      }
+      if (nuevas.length) await setDoc(doc(fs, base + '/cfg-cuentas'), { tipo: 'cfg', cuentas: ya.concat(nuevas) });
+      // categorías: se juntan con las que ya haya
+      for (const d of pk.docs) {
+        const m = d.id.match(/^(cfg-fijos|cfg-ingresos)(?:-([pqr]))?$/);
+        if (!m) continue;
+        if (m[2] && !mapa[m[2]]) continue;
+        const id = m[1] + (m[2] ? '-' + mapa[m[2]] : ''), key = m[1] === 'cfg-fijos' ? 'fijos' : 'cats';
+        const ex = await getDoc(doc(fs, base + '/' + id));
+        const lista = (ex.exists() && Array.isArray(ex.data()[key]) ? ex.data()[key] : []).slice();
+        for (const f of (d.data[key] || [])) if (!lista.some(x => x.n === f.n)) lista.push(f);
+        await setDoc(doc(fs, base + '/' + id), Object.assign({}, d.data, { [key]: lista }));
+      }
+      // movimientos (con el mismo id: importar dos veces no duplica)
+      for (const d of movs) {
+        const o = Object.assign({}, d.data);
+        if (o.cta) { if (!mapa[o.cta]) continue; o.cta = mapa[o.cta]; }
+        await setDoc(doc(fs, base + '/' + d.id), o);
+      }
+      ventana('<b>Listo</b><p>Se importaron tus datos.</p><button class="save" id="impFin">Ver la app</button>');
+      $('#impFin').onclick = () => { $('#impW').remove(); quitarHash(); };
+    } catch (e) {
+      $('#impOk').disabled = false; $('#impOk').textContent = 'Importar';
+      $('#impErr').textContent = 'No se pudo importar. Revisá la conexión y probá de nuevo.';
+    }
+  };
+}
+
 onAuthStateChanged(auth, user => {
   if (user) { if (!arrancada) arrancar(user); }
   else if (arrancada) location.reload();
