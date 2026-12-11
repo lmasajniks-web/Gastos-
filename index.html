@@ -169,6 +169,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-o
 .note{margin:22px 4px 0;text-align:center;font-size:12.5px;color:var(--muted);min-height:1.2em}
 .acc{margin:6px 4px 0;text-align:center;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 .imp{margin:14px 4px 0;text-align:center}
+.ichip{display:inline-flex;align-items:center;gap:5px;margin:4px 0 0 6px;padding:6px 11px;border-radius:999px;background:var(--glass);color:var(--blue-text);font-size:12.5px;font-weight:600;vertical-align:middle}
+.ichip svg,.lote-n svg{flex:none}
+.lotes{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.lote{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:13px 14px;border-radius:16px;background:var(--glass);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.lote:active{background:rgba(255,255,255,.14)}
+.lote-n{display:flex;align-items:center;gap:6px;font-size:16px;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
+.lote-d,.lote-m{font-size:13px;color:var(--muted)}
 .imp .lk{color:var(--blue-text);font-size:14px;padding:8px 6px;text-decoration:underline;text-underline-offset:3px}
 .im-f{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:18px;background:var(--fill);color:#fff;font-size:17px;font-weight:650;cursor:pointer}
 .im-f input{display:none}
@@ -470,6 +477,7 @@ const I_X = svg('<path d="M6 6l12 12M18 6L6 18"/>', 16);
 const I_PREV = svg('<path d="M15 5l-7 7 7 7"/>', 22);
 const I_NEXT = svg('<path d="M9 5l7 7-7 7"/>', 22);
 const I_TRASH = svg('<path d="M4.5 7h15M10 11v6M14 11v6M6.5 7l.9 11.2A2 2 0 0 0 9.4 20h5.2a2 2 0 0 0 2-1.8L17.5 7M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7"/>', 17);
+const I_DOC = svg('<path d="M7 3.5h7l4.5 4.5v12.5H7z"/><path d="M14 3.5V8h4.5M9.5 12.5h6M9.5 16h6"/>', 15);
 const I_MERGE = svg('<circle cx="9" cy="12" r="5.6"/><circle cx="15" cy="12" r="5.6"/>');
 
 /* ---------- colores por categoría ---------- */
@@ -812,7 +820,7 @@ function homeHTML(id) {
     '<button class="big tonal" data-act="ver" data-t="ingreso">Ver ingresos</button>' +
     (sh ? '<button class="big tonal" data-act="saldos">Saldos</button>' : '') + '</div>' +
     '<p class="note" id="note">' + esc(NOTES[store.mode] || '') + '</p>' +
-    '<p class="imp"><button class="lk" data-act="importar">Importar desde Excel</button></p>' +
+    '<p class="imp"><button class="lk" data-act="importar">Importar desde Excel</button>' + loteChip(id) + '</p>' +
     (window.__cuenta ? '<p class="acc">' + esc(window.__cuenta) + ' · <button class="lk" data-act="salir">Cerrar sesión</button></p>' : '');
 }
 function nombreHTML(id) {
@@ -1621,7 +1629,7 @@ function abrirImport() {
       const limpias = filas.filter(r => r.some(c => String(c == null ? '' : c).trim() !== ''));
       if (limpias.length < 2) { err.textContent = 'El archivo no tiene filas con datos.'; return; }
       const cols = limpias[0].map((c, i) => String(c == null ? '' : c).trim() || 'Columna ' + (i + 1));
-      IMP = { cols, rows: limpias.slice(1), map: adivinarCols(cols), def: 'gasto' };
+      IMP = { cols, rows: limpias.slice(1), map: adivinarCols(cols), def: 'gasto', nombre: String(f.name || 'Excel').slice(0, 60) };
       drawImport();
     } catch (x) { err.textContent = 'No pude leer ese archivo. Probá guardarlo como .xlsx o .csv.'; }
   });
@@ -1698,6 +1706,57 @@ function idFila(x, n) {
   const s = x.fecha + '|' + x.monto + '|' + x.concepto + '|' + x.cat + '|' + x.tipo + '|' + n + '|' + CUENTA;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return 'x' + (h >>> 0).toString(36) + s.length.toString(36);
+}
+// movimientos de una cuenta (la actual u otra) y sus lotes importados de Excel
+function movsCuenta(id) {
+  const sid = sidOf(id);
+  return sid ? ((store.shd[sid] || {}).list || []) : store.all.filter(m => enCta(m, id));
+}
+function lotesDe(id) {
+  const g = new Map();
+  for (const m of movsCuenta(id)) {
+    if (!m.imp) continue;
+    const l = g.get(m.imp) || { id: m.imp, nombre: m.impN || 'Excel', fecha: +m.impF || 0, n: 0, gas: 0, ing: 0 };
+    l.n++;
+    if (m.tipo === 'ingreso') l.ing += m.monto; else l.gas += m.monto;
+    g.set(m.imp, l);
+  }
+  return [...g.values()].sort((a, b) => b.fecha - a.fecha);
+}
+const loteChip = id => { const n = lotesDe(id).length; return n ? '<button class="ichip" data-act="lotes">' + I_DOC + 'Importado de Excel' + (n > 1 ? ' (' + n + ')' : '') + '</button>' : ''; };
+function pintarLotes() {
+  const r = $('#screen .scr.home:not(.vec) .imp');
+  if (r) r.innerHTML = '<button class="lk" data-act="importar">Importar desde Excel</button>' + loteChip(CUENTA);
+}
+function abrirLotes() {
+  const ls = lotesDe(CUENTA);
+  if (!ls.length) { closeSheet(); return; }
+  const f = t => { const d = new Date(t); return t ? pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) : ''; };
+  openSheetOrUpdate('<div class="grab" aria-hidden="true"></div><div class="ch"><b>Importado de Excel</b></div>' +
+    '<p class="sub2">Mantené apretado un archivo para borrar todo lo que se importó con él.</p>' +
+    '<div class="lotes">' + ls.map(l => '<button class="lote" data-l="' + esc(l.id) + '"><span class="lote-n">' + I_DOC + esc(l.nombre) + '</span>' +
+      '<span class="lote-d">Importado el ' + f(l.fecha) + ' · ' + l.n + ' movimiento' + (l.n === 1 ? '' : 's') + '</span>' +
+      '<span class="lote-m">' + (l.gas ? 'Gastos ' + fmt(l.gas) : '') + (l.gas && l.ing ? ' · ' : '') + (l.ing ? 'Ingresos ' + fmt(l.ing) : '') + '</span></button>').join('') + '</div>' +
+    '<div class="acts"><button class="link" data-act="closeSheet">Cerrar</button></div>');
+}
+function pedirBorrarLote(lid) {
+  const l = lotesDe(CUENTA).find(x => x.id === lid);
+  if (!l) return;
+  openSheetOrUpdate('<div class="ch"><b>¿Borrar lo importado de «' + esc(l.nombre) + '»?</b></div>' +
+    '<p class="sub2">Se van a borrar los ' + l.n + ' movimiento' + (l.n === 1 ? '' : 's') + ' que entraron con este archivo. No se puede deshacer.</p>' +
+    '<p class="err" id="cerr"></p>' +
+    '<div class="acts"><button class="save dz" data-act="loteBorrar" data-l="' + esc(l.id) + '">Borrar ' + l.n + ' movimiento' + (l.n === 1 ? '' : 's') + '</button><button class="link" data-act="lotes">Volver</button></div>');
+}
+async function borrarLote(t) {
+  const lid = t.dataset.l, ms = movsCuenta(CUENTA).filter(m => m.imp === lid);
+  t.disabled = true;
+  let i = 0, mal = 0;
+  for (const m of ms) {
+    i++; t.textContent = 'Borrando ' + i + ' de ' + ms.length + '…';
+    if (!(await cambiarMov(m, null))) mal++;
+  }
+  closeSheet(); refrescarVer(); pintarLotes();
+  toast(mal ? 'No se pudieron borrar ' + mal + ' movimientos' : 'Se borró lo importado de ese archivo');
 }
 // ¿el texto nombra una categoría fija? (para cuando no hay IA)
 function fijoLocal(x, fijos) {
@@ -1779,12 +1838,12 @@ async function hacerImport() {
   if (!ok.length) return;
   const btn = $('#sheet [data-act="impFin"]') || $('#sheet [data-act="impOk"]');
   if (btn) btn.disabled = true;
-  const cuenta = {}, sid = sidOf(CUENTA), base = Date.now();
+  const cuenta = {}, sid = sidOf(CUENTA), base = Date.now(), lote = 'L' + base.toString(36);
   let n = 0;
   for (const x of ok) {
     const clave = x.fecha + '|' + x.monto + '|' + x.concepto + '|' + x.tipo;
     cuenta[clave] = (cuenta[clave] || 0) + 1;
-    const m = { id: idFila(x, cuenta[clave]), monto: x.monto, fecha: x.fecha, creado: base + n, tipo: x.tipo };
+    const m = { id: idFila(x, cuenta[clave]), monto: x.monto, fecha: x.fecha, creado: base + n, tipo: x.tipo, imp: lote, impN: IMP.nombre, impF: base };
     if (x.tipo === 'ingreso') Object.assign(m, { clase: 'ingreso', categoria: canonCat(x.cat || x.concepto, D.inc), concepto: x.concepto || x.cat });
     else {
       if (x.sug && x.dec === 'si') Object.assign(m, { clase: 'fijo', categoria: x.sug, concepto: x.concepto });
@@ -1801,6 +1860,7 @@ async function hacerImport() {
   }
   closeSheet();
   refrescarVer();
+  pintarLotes();
   toast('Se importaron ' + ok.length + ' movimiento' + (ok.length === 1 ? '' : 's'));
 }
 // CSV: separador coma, punto y coma o tabulación; respeta comillas
@@ -2848,6 +2908,8 @@ const ACTS = {
   importar: () => abrirImport(),
   impDef: t => { IMP.def = t.dataset.v; drawImport(); },
   impOk: t => analizarImport(t),
+  lotes: () => abrirLotes(),
+  loteBorrar: t => borrarLote(t),
   impFin: () => hacerImport(),
   impSi: t => decidir(+t.dataset.i, 'si'),
   impNo: t => decidir(+t.dataset.i, 'no'),
@@ -2927,7 +2989,7 @@ function askDelete(name, ing) {
 }
 let lp = null, blockUntil = 0;
 document.addEventListener('pointerdown', e => {
-  const t = e.target.closest('.opt, .acct-n:not(.nvec)');
+  const t = e.target.closest('.opt, .acct-n:not(.nvec), .lote');
   if (!t) return;
   lp = { x: e.clientX, y: e.clientY, fired: false };
   const me = lp;
@@ -2935,7 +2997,8 @@ document.addEventListener('pointerdown', e => {
     me.fired = true;
     blockUntil = Date.now() + 700;
     buzz();
-    if (t.classList.contains('acct-n')) { if (CUENTA !== 'a') askCuenta(CUENTA); }
+    if (t.classList.contains('lote')) pedirBorrarLote(t.dataset.l);
+    else if (t.classList.contains('acct-n')) { if (CUENTA !== 'a') askCuenta(CUENTA); }
     else askDelete(t.dataset.cat, t.dataset.act === 'ingcat');
   }, 480);
 });
@@ -2943,7 +3006,7 @@ document.addEventListener('pointermove', e => {
   if (lp && !lp.fired && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) { clearTimeout(lp.timer); lp = null; }
 });
 ['pointerup', 'pointercancel'].forEach(n => document.addEventListener(n, () => { if (lp) { clearTimeout(lp.timer); lp = null; } }));
-document.addEventListener('contextmenu', e => { if (e.target.closest('.opt, .ac, .acct-n')) e.preventDefault(); });
+document.addEventListener('contextmenu', e => { if (e.target.closest('.opt, .ac, .acct-n, .lote')) e.preventDefault(); });
 document.addEventListener('click', e => { if (Date.now() < blockUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
 
 let lastSig = null;
@@ -2958,6 +3021,7 @@ function onData() {
     if (box && h !== SDH) { SDH = h; box.innerHTML = h; }
   }
   if ((cur() === 'fijoMonto' || cur() === 'extra') && !$('#sheet.open')) drawSplit();
+  if (cur() === 'home') pintarLotes();
   if (D.sig === lastSig) return;
   lastSig = D.sig;
   if (cur() === 'ver' && !$('#sheet.open')) { drawVer(); syncTabs(); }
