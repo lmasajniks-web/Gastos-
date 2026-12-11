@@ -642,6 +642,11 @@ function subShared() {
         if (slot) {
           const f = cfgFrom(snap.docs, 'cfg-fijos', 'fijos'); if (f) store.cfg[slot].fijos = f;
           const i = cfgFrom(snap.docs, 'cfg-ingresos', 'cats'); if (i) store.cfg[slot].ing = i;
+          const tp = snap.docs.find(x => x.id === 'cfg-tipo');   // si alguien cambió el tipo de la cuenta, se acomoda acá también
+          if (tp && !!tp.data().sinIng !== sinIng(slot)) {
+            store.cuentas = store.cuentas.map(x => x.id === slot ? cleanCta(Object.assign({}, x, { sinIng: tp.data().sinIng ? 1 : 0 })) : x);
+            cacheC(); saveCuentas();
+          }
         }
         cacheSh(); cacheF(); cacheI();
         onData();
@@ -1713,7 +1718,8 @@ function idFila(x, n) {
 // movimientos de una cuenta (la actual u otra) y sus lotes importados de Excel
 function movsCuenta(id) {
   const sid = sidOf(id);
-  return sid ? ((store.shd[sid] || {}).list || []) : store.all.filter(m => enCta(m, id));
+  const l = sid ? ((store.shd[sid] || {}).list || []) : store.all.filter(m => enCta(m, id));
+  return sinIng(id) ? l.filter(m => m.tipo !== 'ingreso') : l;   // en solo gastos, los ingresos guardados quedan ocultos
 }
 function lotesDe(id) {
   const g = new Map();
@@ -2602,19 +2608,41 @@ function conNombre(fn) {
   const sid = sidOf(CUENTA);
   if (sid && store.uid && store.shd[sid] && !yoEn(sid)) pedirNombre(sid, fn, false); else fn();
 }
-/* mantener apretado el nombre de la cuenta: cambiar el nombre, hacerla compartida o eliminarla */
+/* mantener apretado el nombre de la cuenta: cambiar el nombre, el tipo (gastos e ingresos / solo gastos), hacerla compartida o eliminarla */
 function askCuenta(id) {
   const c = store.cuentas.find(x => x.id === id);
   if (!c) return;
   const ide = esc(id);
   openSheet('<div class="ch"><b>' + esc(c.n) + '</b></div>' +
-    '<p class="sub2">' + (c.sid ? 'Cuenta compartida' : 'Cuenta personal') + '</p>' +
+    '<p class="sub2">' + (c.sid ? 'Cuenta compartida' : 'Cuenta personal') + ' · ' + (c.sinIng ? 'Solo gastos' : 'Gastos e ingresos') + '</p>' +
     '<div class="stack">' +
     '<button class="big tonal" data-act="cuentaRen" data-c="' + ide + '">Cambiar nombre</button>' +
+    '<button class="big tonal" data-act="cuentaTipoAbrir" data-c="' + ide + '">' + (c.sinIng ? 'Pasar a gastos e ingresos' : 'Pasar a solo gastos') + '</button>' +
     (c.sid ? '<button class="big tonal" data-act="verCodigo">Ver código para compartir</button>'
            : '<button class="big tonal" data-act="cuentaComp" data-c="' + ide + '">Hacer cuenta compartida</button>') +
     '<button class="del" data-act="cuentaElim" data-c="' + ide + '">' + (c.sid ? 'Salir de la cuenta' : 'Eliminar cuenta') + '</button></div>' +
     '<div class="acts" style="margin-top:10px"><button class="link" data-act="closeSheet">Cancelar</button></div>');
+}
+async function cambiarTipo(id, solo, bt) {
+  const c = store.cuentas.find(x => x.id === id);
+  if (!c) return;
+  if (bt) bt.disabled = true;
+  if (c.sid) {
+    await Promise.race([store.init, sleep(4000)]);
+    let ok = !!store.db;
+    if (ok) { try { await store.db.collection('shared/' + c.sid + '/m').doc('cfg-tipo').set({ tipo: 'cfg', sinIng: !!solo }); } catch (e) { ok = false; } }
+    if (!ok) {
+      if (bt) bt.disabled = false;
+      const err = $('#cerr');
+      if (err) err.textContent = 'No se pudo cambiar. Revisá tu conexión.'; else toast('No se pudo cambiar. Revisá tu conexión.');
+      return;
+    }
+  }
+  store.cuentas = store.cuentas.map(x => x.id === id ? cleanCta(Object.assign({}, x, { sinIng: solo ? 1 : 0 })) : x);
+  closeSheet();
+  if (cur() === 'home') render();
+  toast(solo ? 'Ahora es de solo gastos' : 'Ahora lleva gastos e ingresos');
+  await saveCuentas();
 }
 /* pasa una cuenta personal a compartida: copia todo a la cuenta compartida y recién después quita lo anterior */
 async function hacerCompartida(id) {
@@ -2776,6 +2804,19 @@ const ACTS = {
   },
   verCodigo: () => { const sid = sidOf(CUENTA); if (sid) mostrarCodigo(sid); },
   cuentaElim: t => askDeleteCuenta(t.dataset.c),
+  cuentaTipoAbrir: async t => {
+    const id = t.dataset.c, c = store.cuentas.find(x => x.id === id);
+    if (!c) return;
+    const aSolo = !c.sinIng;
+    const n = aSolo ? movsCuenta(id).filter(m => m.tipo === 'ingreso').length : 0;
+    if (!n) { await cambiarTipo(id, aSolo); return; }
+    openSheet('<div class="ch"><b>¿Pasar «' + esc(c.n) + '» a solo gastos?</b></div>' +
+      '<p class="sub2">Esta cuenta tiene ' + n + (n === 1 ? ' ingreso registrado' : ' ingresos registrados') + '. Dejan de mostrarse, pero no se borran: reaparecen si volvés a gastos e ingresos.' +
+      (c.sid ? ' Es una cuenta compartida: el cambio lo ven todas las personas.' : '') + '</p>' +
+      '<p class="err" id="cerr"></p>' +
+      '<div class="acts"><button class="save" data-act="cuentaTipoOk" data-c="' + esc(id) + '">Pasar a solo gastos</button><button class="link" data-act="closeSheet">Cancelar</button></div>');
+  },
+  cuentaTipoOk: t => cambiarTipo(t.dataset.c, true, t),
   cuentaRen: t => {
     const c = store.cuentas.find(x => x.id === t.dataset.c);
     if (!c) return;
