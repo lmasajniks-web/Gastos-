@@ -283,6 +283,8 @@ textarea.fld{min-height:64px;resize:none;font-family:inherit;line-height:1.35;fo
 .lg{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink);min-height:26px}
 .lg i{width:10px;height:10px;border-radius:50%}
 .empty{margin:auto;color:var(--muted);text-align:center;padding:0 24px}
+.empty p{margin:0}
+.empty .txtbtn{display:block;margin:4px auto 0;padding:10px 14px;font-size:14px}
 .br{transition:fill .3s ease,opacity .3s ease;transform-box:fill-box;transform-origin:50% 100%}
 .stage.sel .br{opacity:0}
 .seg,.sp{opacity:0;transition:opacity .3s ease;pointer-events:none}
@@ -2293,12 +2295,18 @@ function drawVer() {
   refreshQ();
 }
 
+// aviso de que no hay gastos o ingresos, con un botón de solo letras para ir a agregarlos
+function vacioVer(txt) {
+  const g = S.tipo === 'gasto';
+  return '<div class="empty"><p>' + txt + '</p>' +
+    (g || !sinIng(CUENTA) ? '<button class="txtbtn" data-act="go" data-to="' + (g ? 'addChoice' : 'ingresos') + '">' + (g ? 'Agregar gasto' : 'Agregar ingreso') + '</button>' : '') + '</div>';
+}
 function drawDonut() {
   const cw = $('#st0 .cw');
   const items = listVer(S.tipo).filter(enMes);
   if (!items.length) {
     DON = { groups: [], total: 0 };
-    cw.innerHTML = '<p class="empty">' + (S.tipo === 'gasto' ? 'Sin gastos' : 'Sin ingresos') + ' en ' + esc(S.ms.length === 1 && !combActiva() ? mesLabel(S.ms[0]) : 'los meses elegidos') + '.</p>';
+    cw.innerHTML = vacioVer((S.tipo === 'gasto' ? 'Sin gastos' : 'Sin ingresos') + ' en ' + esc(S.ms.length === 1 && !combActiva() ? mesLabel(S.ms[0]) : 'los meses elegidos') + '.');
     return;
   }
   const groups = groupBy(items, m => m.categoria);
@@ -2362,7 +2370,7 @@ function drawBars() {
   const items = S.yg ? todos.filter(m => m.fecha.startsWith(S.yg + '-')) : todos;
   if (!items.length) {
     BAR = { months: [], map: new Map() };
-    cw.innerHTML = '<p class="empty">' + (S.yg ? 'No hay ' + (S.tipo === 'gasto' ? 'gastos' : 'ingresos') + ' en ' + S.yg + '.' : 'Todavía no hay ' + (S.tipo === 'gasto' ? 'gastos' : 'ingresos') + ' cargados.') + '</p>';
+    cw.innerHTML = vacioVer(S.yg ? 'No hay ' + (S.tipo === 'gasto' ? 'gastos' : 'ingresos') + ' en ' + S.yg + '.' : 'Todavía no hay ' + (S.tipo === 'gasto' ? 'gastos' : 'ingresos') + ' cargados.');
     return;
   }
   const map = new Map(groupBy(items, m => m.fecha.slice(0, 7)).map(g => [g.k, g]));
