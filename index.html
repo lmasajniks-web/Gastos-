@@ -1682,7 +1682,7 @@ function drawImport() {
     '<div class="im-m">' + IMP_CAMPOS.map(([k, t]) => '<label for="im-' + k + '">' + t + '</label><select id="im-' + k + '" data-k="' + k + '">' + opc(k) + '</select>').join('') + '</div>' +
     (IMP.map.tipo == null ? '<div class="pills"><button class="pill' + (IMP.def === 'gasto' ? ' on' : '') + '" data-act="impDef" data-v="gasto">Son gastos</button><button class="pill' + (IMP.def === 'ingreso' ? ' on' : '') + '" data-act="impDef" data-v="ingreso">Son ingresos</button></div>' : '') +
     (ok.length ? '<table class="im-p">' + prev + '</table>' : '') +
-    '<p class="im-s">' + ok.length + ' de ' + res.length + ' filas se pueden importar' + (malas ? ' (' + motivo + ')' : '') + '.' + (ok.some(x => x.tipo === 'gasto') ? ' Después te sugiero cuáles pueden ser gastos fijos.' : '') + '</p>' +
+    '<p class="im-s">' + ok.length + ' de ' + res.length + ' filas se pueden importar' + (malas ? ' (' + motivo + ')' : '') + '.' + (ok.some(x => x.tipo === 'gasto') ? (allFijos().length ? ' Después te sugiero cuáles pueden ser gastos fijos.' : ' No hay gastos fijos registrados en esta cuenta para comparar: todos los gastos van como extras.') : '') + '</p>' +
     '<p class="err" id="cerr"></p>' +
     '<div class="acts"><button class="save" data-act="impOk"' + (ok.length ? '' : ' disabled') + '>Siguiente</button><button class="link" data-act="closeSheet">Cancelar</button></div>');
   document.querySelectorAll('.im-m select').forEach(s => s.addEventListener('change', () => {
