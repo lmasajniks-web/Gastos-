@@ -2268,7 +2268,7 @@ function drawVer() {
     ? '<div><span>' + esc(nomCta(CUENTA) + (quienAct().length ? '' : qEtq(CUENTA, qCuenta()))) + '</span><b>' + fmt(gas) + '</b></div>' +
       cx.map((c, i) => '<div><span>' + esc(etq(c)) + '</span><b>' + fmt(gxs[i]) + '</b></div>').join('') +
       '<div><span>Total</span><b>' + fmt(gtot) + '</b></div>'
-    : solo ? '<div><span>Gastos</span><b>' + fmt(gas) + '</b></div>'
+    : solo ? ''   // en una cuenta de solo gastos el total ya está en el centro del gráfico
     : '<div><span>Ingresos</span><b>' + fmt(ing) + '</b></div><div><span>Gastos</span><b>' + fmt(gas) + '</b></div>' +
       '<div><span>Saldo</span><b class="' + (sal < 0 ? 'neg' : '') + '">' + fmt(sal) + '</b></div>';
   const dif = cx.some(c => !mismosMeses(S.ms, c.ms || S.ms));
@@ -2283,7 +2283,7 @@ function drawVer() {
   p0.innerHTML = '<div class="strip"><div class="mt">' + esc(dif ? nomCta(CUENTA) + ' · ' + mesesTxt(S.ms) : mesesTxt(S.ms)) + '</div>' + qn + memLegend() +
     (cx.length ? '<div class="sub">Combinado con ' + cx.map(c => esc(etq(c)) + (dif ? ' · ' + esc(mesesTxt(c.ms || S.ms)) : '')).join(', ') + '</div>' : '') +
     (dif ? '<div class="sub sw">Los meses no coinciden entre las cuentas</div>' : '') +
-    '<div class="cells n' + nc + '" style="--n:' + nc + '">' + celdas + '</div></div>' +
+    (celdas ? '<div class="cells n' + nc + '" style="--n:' + nc + '">' + celdas + '</div>' : '') + '</div>' +
     '<div class="stage row" id="st0"><div class="cw" data-act="bg"></div><div class="tp" id="tp0"></div></div>';
   p1.innerHTML = '<div class="strip"><div class="mt">' + (S.tipo === 'gasto' ? 'Gastos' : 'Ingresos') + ' por mes</div><div class="sub">' + (S.yg ? 'Año ' + S.yg : 'Últimos 12 meses') + (cx.length ? ' · combinado con ' + esc(cx.map(c => nomCta(c.id)).join(', ')) : '') + '</div>' + qn + memLegend() + saldoLn + '</div>' +
     '<div class="stage col" id="st1"><div class="cw" data-act="bg"></div><div class="tp" id="tp1"></div></div>';
