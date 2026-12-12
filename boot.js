@@ -40,18 +40,28 @@ if (APPCHECK.clave) {
     initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
   } catch (e) {}
 }
+// Para tareas simples (categorizar) alcanza el modelo liviano; para leer un Excel de cualquier formato se usa uno más potente ({ fuerte: true }).
+// Si un modelo no existe o no está disponible, se pasa al siguiente de la lista.
 const MODELOS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'];
-let ai = null, mi = 0;
+const MODELOS_FUERTES = ['gemini-3.8-flash', 'gemini-3.5-flash', ...MODELOS];
+const NO_HAY = /not.?found|404|not supported|unsupported/i, SIGUE = /permission|403|billing|quota|429|exhausted|overloaded|503|unavailable/i;
+let ai = null, mi = 0, mf = 0;
 const SAMPLE = {
   json: async (prompt, opts) => {
+    const fuerte = !!(opts && opts.fuerte), lista = fuerte ? MODELOS_FUERTES : MODELOS;
     const pedir = async () => {
       ai = ai || getAI(app, { backend: new GoogleAIBackend() });
-      for (; mi < MODELOS.length; mi++) {
+      for (let k = fuerte ? mf : mi; k < lista.length; k++) {
         try {
-          const model = getGenerativeModel(ai, { model: MODELOS[mi], generationConfig: { responseMimeType: 'application/json', temperature: 0 } });
+          const model = getGenerativeModel(ai, { model: lista[k], generationConfig: { responseMimeType: 'application/json', temperature: 0 } });
           const r = await model.generateContent(prompt + ' Respondé solo con JSON.');
           return JSON.parse(r.response.text());
-        } catch (e) { if (!/not.?found|404|not supported|unsupported/i.test(String(e && e.message))) throw e; }
+        } catch (e) {
+          const m = String(e && e.message);
+          if (NO_HAY.test(m)) { if (fuerte) mf = k + 1; else mi = k + 1; continue; }
+          if (fuerte && SIGUE.test(m) && k < lista.length - 1) continue;
+          throw e;
+        }
       }
       throw new Error('sin modelo');
     };
