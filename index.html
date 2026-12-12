@@ -2034,6 +2034,8 @@ function recibir(dt) {
   if (f) { importarDe(() => leerArchivo(f), f.name || 'Pegado'); return true; }
   const t = dt && dt.getData ? dt.getData('text/plain') : '';
   if (t && t.trim()) { importarTexto(t); return true; }
+  // Safari en iPhone no deja que una página lea un archivo copiado desde otra app: el pegado llega vacío
+  if (!fs.length && !(dt && dt.types && dt.types.length)) { avisoImp('Safari no deja leer archivos copiados desde otra app. Guardalo en Archivos y tocá «Elegir archivo», o copiá las celdas desde Excel y pegalas acá.'); return false; }
   avisoImp((fs.length ? 'Eso es una imagen, no un archivo de Excel. ' : 'No pude leer lo que pegaste. Probá con «Elegir archivo». ') + 'Recibí → ' + resumenDe(dt));
   return false;
 }
