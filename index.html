@@ -179,8 +179,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-o
 .imp .lk{color:var(--blue-text);font-size:14px;padding:8px 6px;text-decoration:underline;text-underline-offset:3px}
 .im-f{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:18px;background:var(--fill);color:#fff;font-size:17px;font-weight:650;cursor:pointer}
 .im-f input{display:none}
-.im-f.arr{box-shadow:0 0 0 3px var(--blue-text);opacity:.85}
-.im-pg{margin-top:6px}
+.im-drop{margin-top:10px;min-height:92px;padding:14px;display:flex;align-items:center;justify-content:center;text-align:center;border:2px dashed rgba(255,255,255,.22);border-radius:18px;color:var(--muted);font-size:15px;line-height:1.35;caret-color:transparent;outline:none;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;overflow:hidden;white-space:nowrap}
+.im-drop:empty::before{content:attr(data-ph);pointer-events:none}
+.im-drop.arr{border-color:var(--blue-text);background:var(--tint);color:var(--ink)}
 .im-m{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;margin:4px 0 12px}
 .im-m label{font-size:14px;color:var(--muted)}
 .im-m select{width:100%;min-width:0;border:0;border-radius:12px;background:var(--glass);color:var(--ink);padding:11px 10px;font-size:16px}
@@ -1990,12 +1991,14 @@ function abrirImport() {
   openSheet('<div class="grab" aria-hidden="true"></div><div class="ch"><b>Importar desde Excel</b></div>' +
     '<div class="ef"><label class="lbl" for="impNota">Contexto para Gemini (opcional)</label><textarea class="fld" id="impNota" rows="2" maxlength="400" autocomplete="off" placeholder="Por ejemplo: es el resumen de mi tarjeta; los montos negativos son pagos"></textarea></div>' +
     '<label class="im-f">Elegir archivo<input type="file" id="impFile" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>' +
-    '<div class="im-pg"><button class="im-l" data-act="impPegar">Pegar</button></div>' +
+    '<div class="im-drop" id="impCaja" contenteditable="true" inputmode="none" autocapitalize="off" autocorrect="off" spellcheck="false" role="textbox" aria-label="Soltar o pegar un archivo" data-ph="Soltá o pegá el archivo acá"></div>' +
     '<p class="err" id="cerr" style="margin-top:10px"></p><div class="acts"><button class="link" data-act="closeSheet">Cancelar</button></div>');
   $('#impFile').addEventListener('change', e => {
     const f = e.target.files && e.target.files[0];
     if (f) importarDe(() => leerArchivo(f), f.name);
   });
+  const caja = $('#impCaja');   // la caja no guarda texto: solo recibe lo que se suelta o se pega
+  caja.addEventListener('input', () => { caja.textContent = ''; });
 }
 // lee lo que llegó (archivo elegido, arrastrado o pegado) y muestra la vista previa
 async function importarDe(leer, nombre) {
@@ -2683,7 +2686,7 @@ function closeSheet() {
 sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 // arrastrar y soltar o pegar sobre la pantalla de importar (solo mientras está la pantalla de elegir archivo)
 (function () {
-  const activa = () => !!$('#impFile'), zona = () => $('.im-f');
+  const activa = () => !!$('#impFile'), zona = () => $('#impCaja');
   sheet.addEventListener('dragover', e => { if (!activa()) return; e.preventDefault(); const z = zona(); if (z) z.classList.add('arr'); });
   sheet.addEventListener('dragleave', e => { const z = zona(); if (z && !sheet.contains(e.relatedTarget)) z.classList.remove('arr'); });
   sheet.addEventListener('drop', e => {
@@ -3492,24 +3495,6 @@ const ACTS = {
   impDef: t => { IMP.def = t.dataset.v; drawImport(); },
   impOk: t => analizarImport(t),
   impAj: () => { IMP.aj = true; drawImport(); },
-  impPegar: async () => {
-    const er = $('#cerr'), cb = navigator.clipboard;
-    try {
-      let items = [];
-      if (cb && cb.read) items = await cb.read();
-      else if (cb && cb.readText) { const x = await cb.readText(); items = [{ types: ['text/plain'], getType: async () => new Blob([x]) }]; }
-      for (const it of items) {
-        const tp = it.types.find(x => /spreadsheet|ms-excel|csv|tab-separated/i.test(x));
-        if (tp) { const f = new File([await it.getType(tp)], 'Pegado', { type: tp }); return importarDe(() => leerArchivo(f), 'Pegado'); }
-      }
-      for (const it of items) {
-        if (!it.types.includes('text/plain')) continue;
-        const x = await (await it.getType('text/plain')).text();
-        if (x.split(/\r?\n/).filter(l => l.trim()).length >= 2) return importarTexto(x);
-      }
-      if (er) er.textContent = 'No encontré un archivo ni una tabla copiados.';
-    } catch (e) { if (er) er.textContent = 'No pude leer lo copiado. Copialo de nuevo y probá otra vez.'; }
-  },
   impNotaAb: () => { IMP.notaAb = true; drawImport(); const n = $('#impNota'); if (n) n.focus(); },
   impRe: t => reinterpretar(t),
   lotes: () => abrirLotes(),
