@@ -179,6 +179,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-o
 .imp .lk{color:var(--blue-text);font-size:14px;padding:8px 6px;text-decoration:underline;text-underline-offset:3px}
 .im-f{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:18px;background:var(--fill);color:#fff;font-size:17px;font-weight:650;cursor:pointer}
 .im-f input{display:none}
+.im-f.arr{box-shadow:0 0 0 3px var(--blue-text);opacity:.85}
+.im-pg{margin-top:6px}
+.im-pg textarea{margin:8px 0 2px}
 .im-m{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;margin:4px 0 12px}
 .im-m label{font-size:14px;color:var(--muted)}
 .im-m select{width:100%;min-width:0;border:0;border-radius:12px;background:var(--glass);color:var(--ink);padding:11px 10px;font-size:16px}
@@ -1987,21 +1990,32 @@ function abrirImport() {
   IMP = null;
   openSheet('<div class="grab" aria-hidden="true"></div><div class="ch"><b>Importar desde Excel</b></div>' +
     '<div class="ef"><label class="lbl" for="impNota">Contexto para Gemini (opcional)</label><textarea class="fld" id="impNota" rows="2" maxlength="400" autocomplete="off" placeholder="Por ejemplo: es el resumen de mi tarjeta; los montos negativos son pagos"></textarea></div>' +
-    '<label class="im-f">Elegir archivo<input type="file" id="impFile" accept=".xlsx,.xlsm,.csv,.txt,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>' +
+    '<label class="im-f">Elegir archivo<input type="file" id="impFile" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>' +
+    '<div class="im-pg"><button class="im-l" data-act="impPegar">Pegar tabla</button></div>' +
     '<p class="err" id="cerr" style="margin-top:10px"></p><div class="acts"><button class="link" data-act="closeSheet">Cancelar</button></div>');
-  $('#impFile').addEventListener('change', async e => {
+  $('#impFile').addEventListener('change', e => {
     const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    const err = $('#cerr'), nt = $('#impNota'), nota = nt ? nt.value.trim().slice(0, 400) : '';
-    err.textContent = 'Leyendo…';
-    try {
-      IMP = await prepararImport(await leerArchivo(f), f.name, err, nota);
-      drawImport();
-    } catch (x) {
-      const k = x && x.message;
-      err.textContent = k === 'vacio' ? 'El archivo no tiene filas con datos.' : k === 'xls' ? 'Ese es un Excel viejo (.xls) y no lo puedo leer. Guardalo como .xlsx o .csv desde Excel y probá de nuevo.' : 'No pude leer ese archivo. Probá guardarlo como .xlsx o .csv.';
-    }
+    if (f) importarDe(() => leerArchivo(f), f.name);
   });
+}
+// lee lo que llegó (archivo elegido, arrastrado o pegado) y muestra la vista previa
+async function importarDe(leer, nombre) {
+  const err = $('#cerr'), nt = $('#impNota'), nota = nt ? nt.value.trim().slice(0, 400) : '';
+  if (!err) return;
+  err.textContent = 'Leyendo…';
+  try {
+    IMP = await prepararImport(await leer(), nombre, err, nota);
+    drawImport();
+  } catch (x) {
+    const k = x && x.message;
+    err.textContent = k === 'vacio' ? 'No encontré filas con datos.' : k === 'xls' ? 'Ese es un Excel viejo (.xls) y no lo puedo leer. Guardalo como .xlsx o .csv desde Excel y probá de nuevo.' : 'No pude leer eso. Probá guardarlo como .xlsx o .csv.';
+  }
+}
+// celdas copiadas de Excel, Google Sheets o una web (llegan como texto separado por tabulaciones)
+function importarTexto(t) {
+  t = String(t || '');
+  if (t.split(/\r?\n/).filter(l => l.trim()).length < 2) { const e = $('#cerr'); if (e) e.textContent = 'Pegá al menos dos filas de la tabla.'; return; }
+  importarDe(async () => [{ nombre: 'Pegado', filas: leerCsv(t) }], 'Tabla pegada');
 }
 // convierte una fila en movimiento (o en un motivo de por qué no se puede)
 function filaMov(r, prev) {
@@ -2668,6 +2682,28 @@ function closeSheet() {
   setTimeout(() => { sheet.hidden = true; sheet.innerHTML = ''; }, 230);
 }
 sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
+// arrastrar y soltar o pegar sobre la pantalla de importar (solo mientras está la pantalla de elegir archivo)
+(function () {
+  const activa = () => !!$('#impFile'), zona = () => $('.im-f');
+  sheet.addEventListener('dragover', e => { if (!activa()) return; e.preventDefault(); const z = zona(); if (z) z.classList.add('arr'); });
+  sheet.addEventListener('dragleave', e => { const z = zona(); if (z && !sheet.contains(e.relatedTarget)) z.classList.remove('arr'); });
+  sheet.addEventListener('drop', e => {
+    if (!activa()) return;
+    e.preventDefault();
+    const z = zona(); if (z) z.classList.remove('arr');
+    const dt = e.dataTransfer, f = dt && dt.files && dt.files[0];
+    if (f) importarDe(() => leerArchivo(f), f.name);
+    else if (dt && dt.getData) importarTexto(dt.getData('text/plain'));
+  });
+  document.addEventListener('paste', e => {
+    if (!activa() || (e.target && e.target.id === 'impNota')) return;   // en el contexto se pega como texto normal
+    const cd = e.clipboardData; if (!cd) return;
+    const f = cd.files && cd.files[0];
+    if (f) { e.preventDefault(); importarDe(() => leerArchivo(f), f.name || 'Pegado'); return; }
+    const t = cd.getData('text/plain');
+    if (t) { e.preventDefault(); importarTexto(t); }
+  });
+})();
 /* arrastrar la manijita hacia abajo para ocultar la hoja */
 (function () {
   let d = null;
@@ -3456,6 +3492,12 @@ const ACTS = {
   impDef: t => { IMP.def = t.dataset.v; drawImport(); },
   impOk: t => analizarImport(t),
   impAj: () => { IMP.aj = true; drawImport(); },
+  impPegar: b => {
+    const d = b.parentElement;
+    d.innerHTML = '<textarea class="fld" id="impPega" rows="4" autocomplete="off" placeholder="Pegá acá las celdas copiadas de Excel, Google Sheets o una web"></textarea><button class="im-l" data-act="impPegaOk">Leer lo pegado</button>';
+    $('#impPega').focus();
+  },
+  impPegaOk: () => { const t = $('#impPega'); importarTexto(t && t.value); },
   impNotaAb: () => { IMP.notaAb = true; drawImport(); const n = $('#impNota'); if (n) n.focus(); },
   impRe: t => reinterpretar(t),
   lotes: () => abrirLotes(),
