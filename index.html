@@ -179,6 +179,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-o
 .imp .lk{color:var(--blue-text);font-size:14px;padding:8px 6px;text-decoration:underline;text-underline-offset:3px}
 .im-f{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:18px;background:var(--fill);color:#fff;font-size:17px;font-weight:650;cursor:pointer}
 .im-f input{display:none}
+.im-row{display:flex;gap:10px}
+.im-row .im-f{flex:1}
+button.im-f{border:0;font-family:inherit}
+.im-f.sec{background:var(--tint);color:var(--blue-text)}
 .im-drop{margin-top:10px;min-height:92px;padding:14px;display:flex;align-items:center;justify-content:center;text-align:center;border:2px dashed rgba(255,255,255,.22);border-radius:18px;color:var(--muted);font-size:15px;line-height:1.35;caret-color:transparent;outline:none;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;overflow:hidden;white-space:nowrap}
 .im-drop:empty::before{content:attr(data-ph);pointer-events:none}
 .err.flash{animation:avisoIn .45s var(--ease)}
@@ -1992,7 +1996,7 @@ function abrirImport() {
   IMP = null;
   openSheet('<div class="grab" aria-hidden="true"></div><div class="ch"><b>Importar desde Excel</b></div>' +
     '<div class="ef"><label class="lbl" for="impNota">Contexto para Gemini (opcional)</label><textarea class="fld" id="impNota" rows="2" maxlength="400" autocomplete="off" placeholder="Por ejemplo: es el resumen de mi tarjeta; los montos negativos son pagos"></textarea></div>' +
-    '<label class="im-f">Elegir archivo<input type="file" id="impFile" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>' +
+    '<div class="im-row"><label class="im-f">Elegir archivo<input type="file" id="impFile" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label><button class="im-f sec" data-act="impPegar">Pegar</button></div>' +
     '<div class="im-drop" id="impCaja" contenteditable="true" inputmode="none" autocapitalize="off" autocorrect="off" spellcheck="false" role="textbox" aria-label="Soltar o pegar un archivo" data-ph="Soltá o pegá el archivo acá"></div>' +
     '<p class="err" id="cerr" style="margin-top:10px"></p><div class="acts"><button class="link" data-act="closeSheet">Cancelar</button></div>');
   $('#impFile').addEventListener('change', e => {
@@ -3523,6 +3527,31 @@ const ACTS = {
   impDef: t => { IMP.def = t.dataset.v; drawImport(); },
   impOk: t => analizarImport(t),
   impAj: () => { IMP.aj = true; drawImport(); },
+  impPegar: async () => {
+    const caja = $('#impCaja'); if (!caja) return;
+    // 1) pegado del sistema: en iPhone Safari muestra su cartelito «Pegar» y entrega lo copiado (archivo o celdas) por el evento de pegar
+    caja.focus();
+    let ok = false;
+    try { ok = document.execCommand('paste'); } catch (e) { ok = false; }
+    if (ok) return;
+    // 2) si el navegador no lo permite, se lee el portapapeles con la API moderna
+    const cb = navigator.clipboard;
+    try {
+      let items = [];
+      if (cb && cb.read) items = await cb.read();
+      else if (cb && cb.readText) { const x = await cb.readText(); items = [{ types: ['text/plain'], getType: async () => new Blob([x]) }]; }
+      for (const it of items) {
+        const tp = it.types.find(x => /spreadsheet|ms-excel|csv|tab-separated/i.test(x));
+        if (tp) { const f = new File([await it.getType(tp)], 'Pegado', { type: tp }); return importarDe(() => leerArchivo(f), 'Pegado'); }
+      }
+      for (const it of items) {
+        if (!it.types.includes('text/plain')) continue;
+        const x = await (await it.getType('text/plain')).text();
+        if (x.split(/\r?\n/).filter(l => l.trim()).length >= 2) return importarTexto(x);
+      }
+      avisoImp('No encontré un archivo ni una tabla copiados.');
+    } catch (e) { avisoImp('No pude leer lo copiado. Tocá la caja de abajo y elegí «Pegar».'); }
+  },
   impNotaAb: () => { IMP.notaAb = true; drawImport(); const n = $('#impNota'); if (n) n.focus(); },
   impRe: t => reinterpretar(t),
   lotes: () => abrirLotes(),
