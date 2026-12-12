@@ -181,6 +181,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-o
 .im-f input{display:none}
 .im-drop{margin-top:10px;min-height:92px;padding:14px;display:flex;align-items:center;justify-content:center;text-align:center;border:2px dashed rgba(255,255,255,.22);border-radius:18px;color:var(--muted);font-size:15px;line-height:1.35;caret-color:transparent;outline:none;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;overflow:hidden;white-space:nowrap}
 .im-drop:empty::before{content:attr(data-ph);pointer-events:none}
+.err.flash{animation:avisoIn .45s var(--ease)}
+@keyframes avisoIn{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 .im-drop.arr{border-color:var(--blue-text);background:var(--tint);color:var(--ink)}
 .im-m{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;margin:4px 0 12px}
 .im-m label{font-size:14px;color:var(--muted)}
@@ -2000,6 +2002,13 @@ function abrirImport() {
   const caja = $('#impCaja');   // la caja no guarda texto: solo recibe lo que se suelta o se pega
   caja.addEventListener('input', () => { caja.textContent = ''; });
 }
+// aviso en la pantalla de importar: se apaga un instante y vuelve a aparecer, así se nota que responde a cada intento
+function avisoImp(txt) {
+  const er = $('#cerr'); if (!er) return;
+  clearTimeout(avisoImp.t);
+  er.textContent = ''; er.classList.remove('flash');
+  avisoImp.t = setTimeout(() => { er.textContent = txt; void er.offsetWidth; er.classList.add('flash'); }, 250);
+}
 // lee lo que llegó (archivo elegido, arrastrado o pegado) y muestra la vista previa
 async function importarDe(leer, nombre) {
   const err = $('#cerr'), nt = $('#impNota'), nota = nt ? nt.value.trim().slice(0, 400) : '';
@@ -2010,13 +2019,13 @@ async function importarDe(leer, nombre) {
     drawImport();
   } catch (x) {
     const k = x && x.message;
-    err.textContent = k === 'vacio' ? 'No encontré filas con datos.' : k === 'xls' ? 'Ese es un Excel viejo (.xls) y no lo puedo leer. Guardalo como .xlsx o .csv desde Excel y probá de nuevo.' : 'No pude leer eso. Probá guardarlo como .xlsx o .csv.';
+    avisoImp(k === 'vacio' ? 'No encontré filas con datos.' : k === 'xls' ? 'Ese es un Excel viejo (.xls) y no lo puedo leer. Guardalo como .xlsx o .csv desde Excel y probá de nuevo.' : 'No pude leer eso. Probá guardarlo como .xlsx o .csv.');
   }
 }
 // celdas copiadas de Excel, Google Sheets o una web (llegan como texto separado por tabulaciones)
 function importarTexto(t) {
   t = String(t || '');
-  if (t.split(/\r?\n/).filter(l => l.trim()).length < 2) { const e = $('#cerr'); if (e) e.textContent = 'Pegá al menos dos filas de la tabla.'; return; }
+  if (t.split(/\r?\n/).filter(l => l.trim()).length < 2) { avisoImp('Pegá al menos dos filas de la tabla.'); return; }
   importarDe(async () => [{ nombre: 'Pegado', filas: leerCsv(t) }], 'Tabla pegada');
 }
 // convierte una fila en movimiento (o en un motivo de por qué no se puede)
@@ -2687,24 +2696,43 @@ sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 // arrastrar y soltar o pegar sobre la pantalla de importar (solo mientras está la pantalla de elegir archivo)
 (function () {
   const activa = () => !!$('#impFile'), zona = () => $('#impCaja');
+  const planilla = f => /\.(xlsx|xlsm|xls|csv|tsv|txt)$/i.test(f.name || '') || /spreadsheet|ms-excel|csv|tab-separated|text\/plain/i.test(f.type || '');
+  // los archivos que trae un pegado o un arrastre (por files o por items), sin repetir
+  const archivosDe = dt => {
+    const out = [];
+    for (const f of Array.from((dt && dt.files) || [])) out.push(f);
+    for (const it of Array.from((dt && dt.items) || [])) { if (it.kind !== 'file') continue; const f = it.getAsFile && it.getAsFile(); if (f && !out.some(o => o.name === f.name && o.size === f.size)) out.push(f); }
+    return out;
+  };
+  // qué llegó, para poder decir algo útil cuando no se pudo leer
+  const resumen = dt => {
+    const fs = archivosDe(dt).map(f => (f.name || 'archivo') + ' (' + (f.type || 'sin tipo') + ', ' + f.size + ' bytes)');
+    const ts = Array.from((dt && dt.types) || []);
+    return fs.length ? fs.join('; ') : ts.length ? 'tipos: ' + ts.join(', ') : 'nada';
+  };
+  function recibir(dt) {
+    const fs = archivosDe(dt), f = fs.find(planilla) || fs.find(x => !/^image\//i.test(x.type || ''));
+    if (f) { importarDe(() => leerArchivo(f), f.name || 'Pegado'); return true; }
+    const t = dt && dt.getData ? dt.getData('text/plain') : '';
+    if (t && t.trim()) { importarTexto(t); return true; }
+    avisoImp(fs.length ? 'Eso es una imagen, no un archivo de Excel. Recibí: ' + resumen(dt) : 'No pude leer lo que pegaste. Probá con «Elegir archivo». Recibí: ' + resumen(dt));
+    return false;
+  }
   sheet.addEventListener('dragover', e => { if (!activa()) return; e.preventDefault(); const z = zona(); if (z) z.classList.add('arr'); });
   sheet.addEventListener('dragleave', e => { const z = zona(); if (z && !sheet.contains(e.relatedTarget)) z.classList.remove('arr'); });
   sheet.addEventListener('drop', e => {
     if (!activa()) return;
     e.preventDefault();
     const z = zona(); if (z) z.classList.remove('arr');
-    const dt = e.dataTransfer, f = dt && dt.files && dt.files[0];
-    if (f) importarDe(() => leerArchivo(f), f.name);
-    else if (dt && dt.getData) importarTexto(dt.getData('text/plain'));
+    recibir(e.dataTransfer);
   });
   document.addEventListener('paste', e => {
-    if (!activa() || (e.target && e.target.id === 'impNota')) return;   // en el contexto se pega como texto normal
+    if (!activa()) return;
     const cd = e.clipboardData; if (!cd) return;
-    const f = cd.files && cd.files[0];
-    if (f) { e.preventDefault(); importarDe(() => leerArchivo(f), f.name || 'Pegado'); return; }
-    const t = cd.getData('text/plain');
-    if (t) { e.preventDefault(); importarTexto(t); }
-    else { e.preventDefault(); const er = $('#cerr'); if (er) er.textContent = 'No pude leer lo que pegaste. Probá con «Elegir archivo».'; }
+    // en el campo de contexto el texto se pega normal; un archivo, en cambio, se importa
+    if (e.target && e.target.id === 'impNota' && !archivosDe(cd).length) return;
+    e.preventDefault();
+    recibir(cd);
   });
 })();
 /* arrastrar la manijita hacia abajo para ocultar la hoja */
