@@ -179,15 +179,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-o
 .imp .lk{color:var(--blue-text);font-size:14px;padding:8px 6px;text-decoration:underline;text-underline-offset:3px}
 .im-f{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:18px;background:var(--fill);color:#fff;font-size:17px;font-weight:650;cursor:pointer}
 .im-f input{display:none}
-.im-row{display:flex;gap:10px}
-.im-row .im-f{flex:1}
-button.im-f{border:0;font-family:inherit}
-.im-f.sec{background:var(--tint);color:var(--blue-text)}
-.im-drop{margin-top:10px;min-height:92px;padding:14px;display:flex;align-items:center;justify-content:center;text-align:center;border:2px dashed rgba(255,255,255,.22);border-radius:18px;color:var(--muted);font-size:15px;line-height:1.35;caret-color:transparent;outline:none;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;overflow:hidden;white-space:nowrap}
-.im-drop:empty::before{content:attr(data-ph);pointer-events:none}
 .err.flash{animation:avisoIn .45s var(--ease)}
 @keyframes avisoIn{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
-.im-drop.arr{border-color:var(--blue-text);background:var(--tint);color:var(--ink)}
 .im-m{display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;margin:4px 0 12px}
 .im-m label{font-size:14px;color:var(--muted)}
 .im-m select{width:100%;min-width:0;border:0;border-radius:12px;background:var(--glass);color:var(--ink);padding:11px 10px;font-size:16px}
@@ -1996,48 +1989,12 @@ function abrirImport() {
   IMP = null;
   openSheet('<div class="grab" aria-hidden="true"></div><div class="ch"><b>Importar desde Excel</b></div>' +
     '<div class="ef"><label class="lbl" for="impNota">Contexto para Gemini (opcional)</label><textarea class="fld" id="impNota" rows="2" maxlength="400" autocomplete="off" placeholder="Por ejemplo: es el resumen de mi tarjeta; los montos negativos son pagos"></textarea></div>' +
-    '<div class="im-row"><label class="im-f">Elegir archivo<input type="file" id="impFile" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label><button class="im-f sec" data-act="impPegar">Pegar</button></div>' +
-    '<div class="im-drop" id="impCaja" contenteditable="true" inputmode="none" autocapitalize="off" autocorrect="off" spellcheck="false" role="textbox" aria-label="Soltar o pegar un archivo" data-ph="Soltá o pegá el archivo acá"></div>' +
+    '<label class="im-f">Elegir archivo<input type="file" id="impFile" accept=".xlsx,.xlsm,.csv,.tsv,.txt,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>' +
     '<p class="err" id="cerr" style="margin-top:10px"></p><div class="acts"><button class="link" data-act="closeSheet">Cancelar</button></div>');
   $('#impFile').addEventListener('change', e => {
     const f = e.target.files && e.target.files[0];
     if (f) importarDe(() => leerArchivo(f), f.name);
   });
-  const caja = $('#impCaja');   // la caja no guarda nada: solo recibe lo que se suelta o se pega
-  caja.addEventListener('beforeinput', e => {
-    const dt = e.dataTransfer;   // algunos Safari entregan el archivo pegado por acá
-    if (dt && /^insertFrom(Paste|Drop)/.test(e.inputType) && archivosDe(dt).length) { e.preventDefault(); recibir(dt); }
-  });
-  caja.addEventListener('input', () => {
-    const h = caja.innerHTML.replace(/<br\s*\/?>/gi, '').trim();
-    caja.textContent = '';
-    if (h) avisoImp('La caja recibió algo que no pude usar: ' + h.replace(/\s+/g, ' ').slice(0, 160));
-  });
-}
-// lo que llega por pegado o arrastre: archivos (por files o por items) o texto
-const planilla = f => /\.(xlsx|xlsm|xls|csv|tsv|txt)$/i.test(f.name || '') || /spreadsheet|ms-excel|csv|tab-separated|text\/plain/i.test(f.type || '');
-function archivosDe(dt) {
-  const out = [];
-  for (const f of Array.from((dt && dt.files) || [])) out.push(f);
-  for (const it of Array.from((dt && dt.items) || [])) { if (it.kind !== 'file') continue; const f = it.getAsFile && it.getAsFile(); if (f && !out.some(o => o.name === f.name && o.size === f.size)) out.push(f); }
-  return out;
-}
-// qué llegó, para poder decir algo útil cuando no se pudo leer
-function resumenDe(dt) {
-  const fs = archivosDe(dt).map(f => (f.name || 'archivo') + ' (' + (f.type || 'sin tipo') + ', ' + f.size + ' bytes)');
-  const ts = Array.from((dt && dt.types) || []);
-  const its = Array.from((dt && dt.items) || []).map(i => i.kind + ':' + (i.type || '?'));
-  return (fs.length ? 'archivos: ' + fs.join('; ') : 'sin archivos') + ' | tipos: ' + (ts.join(', ') || 'ninguno') + (its.length ? ' | items: ' + its.join(', ') : '');
-}
-function recibir(dt) {
-  const fs = archivosDe(dt), f = fs.find(planilla) || fs.find(x => !/^image\//i.test(x.type || ''));
-  if (f) { importarDe(() => leerArchivo(f), f.name || 'Pegado'); return true; }
-  const t = dt && dt.getData ? dt.getData('text/plain') : '';
-  if (t && t.trim()) { importarTexto(t); return true; }
-  // Safari en iPhone no deja que una página lea un archivo copiado desde otra app: el pegado llega vacío
-  if (!fs.length && !(dt && dt.types && dt.types.length)) { avisoImp('Safari no deja leer archivos copiados desde otra app. Guardalo en Archivos y tocá «Elegir archivo», o copiá las celdas desde Excel y pegalas acá.'); return false; }
-  avisoImp((fs.length ? 'Eso es una imagen, no un archivo de Excel. ' : 'No pude leer lo que pegaste. Probá con «Elegir archivo». ') + 'Recibí → ' + resumenDe(dt));
-  return false;
 }
 // aviso en la pantalla de importar: se apaga un instante y vuelve a aparecer, así se nota que responde a cada intento
 function avisoImp(txt) {
@@ -2058,12 +2015,6 @@ async function importarDe(leer, nombre) {
     const k = x && x.message;
     avisoImp(k === 'vacio' ? 'No encontré filas con datos.' : k === 'xls' ? 'Ese es un Excel viejo (.xls) y no lo puedo leer. Guardalo como .xlsx o .csv desde Excel y probá de nuevo.' : 'No pude leer eso. Probá guardarlo como .xlsx o .csv.');
   }
-}
-// celdas copiadas de Excel, Google Sheets o una web (llegan como texto separado por tabulaciones)
-function importarTexto(t) {
-  t = String(t || '');
-  if (t.split(/\r?\n/).filter(l => l.trim()).length < 2) { avisoImp('Pegá al menos dos filas de la tabla.'); return; }
-  importarDe(async () => [{ nombre: 'Pegado', filas: leerCsv(t) }], 'Tabla pegada');
 }
 // convierte una fila en movimiento (o en un motivo de por qué no se puede)
 function filaMov(r, prev) {
@@ -2730,26 +2681,6 @@ function closeSheet() {
   setTimeout(() => { sheet.hidden = true; sheet.innerHTML = ''; }, 230);
 }
 sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
-// arrastrar y soltar o pegar sobre la pantalla de importar (solo mientras está la pantalla de elegir archivo)
-(function () {
-  const activa = () => !!$('#impFile'), zona = () => $('#impCaja');
-  sheet.addEventListener('dragover', e => { if (!activa()) return; e.preventDefault(); const z = zona(); if (z) z.classList.add('arr'); });
-  sheet.addEventListener('dragleave', e => { const z = zona(); if (z && !sheet.contains(e.relatedTarget)) z.classList.remove('arr'); });
-  sheet.addEventListener('drop', e => {
-    if (!activa()) return;
-    e.preventDefault();
-    const z = zona(); if (z) z.classList.remove('arr');
-    recibir(e.dataTransfer);
-  });
-  document.addEventListener('paste', e => {
-    if (!activa()) return;
-    const cd = e.clipboardData; if (!cd) return;
-    // en el campo de contexto el texto se pega normal; un archivo, en cambio, se importa
-    if (e.target && e.target.id === 'impNota' && !archivosDe(cd).length) return;
-    e.preventDefault();
-    recibir(cd);
-  });
-})();
 /* arrastrar la manijita hacia abajo para ocultar la hoja */
 (function () {
   let d = null;
@@ -3538,31 +3469,6 @@ const ACTS = {
   impDef: t => { IMP.def = t.dataset.v; drawImport(); },
   impOk: t => analizarImport(t),
   impAj: () => { IMP.aj = true; drawImport(); },
-  impPegar: async () => {
-    const caja = $('#impCaja'); if (!caja) return;
-    // 1) pegado del sistema: en iPhone Safari muestra su cartelito «Pegar» y entrega lo copiado (archivo o celdas) por el evento de pegar
-    caja.focus();
-    let ok = false;
-    try { ok = document.execCommand('paste'); } catch (e) { ok = false; }
-    if (ok) return;
-    // 2) si el navegador no lo permite, se lee el portapapeles con la API moderna
-    const cb = navigator.clipboard;
-    try {
-      let items = [];
-      if (cb && cb.read) items = await cb.read();
-      else if (cb && cb.readText) { const x = await cb.readText(); items = [{ types: ['text/plain'], getType: async () => new Blob([x]) }]; }
-      for (const it of items) {
-        const tp = it.types.find(x => /spreadsheet|ms-excel|csv|tab-separated/i.test(x));
-        if (tp) { const f = new File([await it.getType(tp)], 'Pegado', { type: tp }); return importarDe(() => leerArchivo(f), 'Pegado'); }
-      }
-      for (const it of items) {
-        if (!it.types.includes('text/plain')) continue;
-        const x = await (await it.getType('text/plain')).text();
-        if (x.split(/\r?\n/).filter(l => l.trim()).length >= 2) return importarTexto(x);
-      }
-      avisoImp('No encontré un archivo ni una tabla copiados.');
-    } catch (e) { avisoImp('No pude leer lo copiado. Tocá la caja de abajo y elegí «Pegar».'); }
-  },
   impNotaAb: () => { IMP.notaAb = true; drawImport(); const n = $('#impNota'); if (n) n.focus(); },
   impRe: t => reinterpretar(t),
   lotes: () => abrirLotes(),
