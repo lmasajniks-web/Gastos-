@@ -221,6 +221,7 @@ textarea.fld{min-height:64px;resize:none;font-family:inherit;line-height:1.35;fo
 .acts{display:flex;flex-direction:column;gap:10px;margin-top:4px}
 .acts .link{align-self:center}
 .sub2{color:var(--muted);font-size:14px;margin:0 2px 14px}
+.list .opt[hidden],.vacio[hidden]{display:none}
 .vacio{align-self:center;flex:none;margin:18px 0 0;font-size:12.5px;color:var(--muted);text-align:center}
 .vacio+.txtbtn{margin-top:0}
 .txtbtn{align-self:center;margin-top:6px;padding:12px 18px;color:var(--blue-text);font-size:15px;text-decoration:underline;text-underline-offset:3px}
@@ -1326,11 +1327,14 @@ const SCREENS = {
       '<button class="big fill" data-act="form" data-to="extra">Extras</button></div>';
   },
   fijos(el) {
-    const fl = allFijos();
-    el.innerHTML = bar() + '<div class="list">' + fl.map(c =>
+    const fl = allFijos(), busca = fl.length > 10;   // con más de 10 gastos fijos aparece el buscador
+    const mid = busca ? '<label class="search">' + I_SEARCH + '<input id="qf" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Buscar" aria-label="Buscar gasto fijo"><button class="x" id="qfx" data-act="qfx" aria-label="Borrar búsqueda" hidden>' + I_X + '</button></label>' : '';
+    el.innerHTML = bar(mid) + '<div class="list">' + fl.map(c =>
       '<button class="opt" data-act="fijo" data-cat="' + esc(c) + '">' + esc(c) + '</button>').join('') +
       (fl.length ? '' : '<p class="vacio">Aún no hay gastos predeterminados</p>') +
+      (busca ? '<p class="vacio" id="qfv" hidden>Sin resultados</p>' : '') +
       '<button class="txtbtn" data-act="nuevo" data-k="gasto">Agregar</button></div>';
+    if (busca) $('#qf').addEventListener('input', filtrarFijos);
   },
   ingresos(el) {
     const il = allIngCats();
@@ -1604,6 +1608,14 @@ async function quitarPago(sid, id) {
     store.shd[sid] = Object.assign({}, d2, { pg: (d2.pg || []).concat([antes]) });
     cacheSh(); refrescarSaldos(); toast('No se pudo deshacer.');
   }
+}
+function filtrarFijos() {
+  const q = $('#qf'); if (!q) return;
+  const n = norm(q.value), x = $('#qfx');
+  if (x) x.hidden = !q.value;
+  let hay = 0;
+  document.querySelectorAll('.list .opt[data-act="fijo"]').forEach(b => { const ok = !n || norm(b.dataset.cat).includes(n); b.hidden = !ok; if (ok) hay++; });
+  const v = $('#qfv'); if (v) v.hidden = hay > 0;
 }
 function wireForm() {
   const m = $('#monto');
@@ -3569,6 +3581,7 @@ const ACTS = {
     else selectBar(S.selB === k ? null : k);
   },
   qx: () => { const q = $('#q'); q.value = ''; S.q = ''; searchUI(); q.focus(); },
+  qfx: () => { const q = $('#qf'); if (!q) return; q.value = ''; filtrarFijos(); q.focus(); },
   day: t => { S.fecha = t.dataset.f; closeSheet(); refreshCal(); },
   mon: t => {
     const k = t.dataset.k, id = t.dataset.t || CAL.t, ent = id !== 'cur' ? combLista().find(c => c.id === id) : null;
