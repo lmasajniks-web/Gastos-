@@ -124,7 +124,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-o
 .sd-r span{font-variant-numeric:tabular-nums;font-weight:650;white-space:nowrap}
 .sd-r .pos{color:#4cd37b}
 .sd-r .neg{color:#ff6b61}
-.sd-p{padding:14px 16px;border-radius:16px;background:var(--tint);font-size:17px;line-height:1.35}
+.sd-p{display:flex;align-items:center;gap:4px;padding:4px 16px 4px 4px;border-radius:16px;background:var(--tint);font-size:17px;line-height:1.35}
+.sd-p .dt{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%;color:var(--blue-text)}
+.sd-p .tx{flex:1;min-width:0;padding:8px 0}
+.sd-p.sd-s{background:var(--glass);font-size:15px;color:var(--muted)}
+.sd-p.sd-s .dt{color:var(--muted)}
+.sd-p.sd-s b{font-weight:650;color:var(--ink)}
+.sd-p.sd-s i{font-style:normal;white-space:nowrap}
 .sd-p+.sd-p{margin-top:8px}
 .sd-p b{font-weight:700;white-space:nowrap}
 .sd-ok{color:var(--muted);font-size:15px;margin:0 2px}
@@ -478,6 +484,7 @@ function parseMonto(s) {
 /* ---------- íconos ---------- */
 const svg = (p, w) => '<svg viewBox="0 0 24 24" width="' + (w || 26) + '" height="' + (w || 26) + '" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
 const I_BACK = svg('<path d="M19 12H5M11 6l-6 6 6 6"/>');
+const I_DOTS = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/></svg>';
 const I_CAL = svg('<rect x="3.5" y="5" width="17" height="15.5" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>');
 const I_HOME = svg('<path d="M3.5 11.5L12 4l8.5 7.5"/><path d="M6 10v9.5h12V10"/><path d="M10 19.5v-5h4v5"/>', 22);
 const I_USERS = svg('<circle cx="9" cy="8.5" r="3.3"/><path d="M2.8 19.5c0-3.3 2.7-5.6 6.2-5.6s6.2 2.3 6.2 5.6"/><circle cx="17.3" cy="9.5" r="2.5"/><path d="M17.8 14.2c2.3.3 3.9 2 3.9 4.6"/>', 17);
@@ -646,7 +653,8 @@ function subShared() {
         if (snap.metadata.fromCache && snap.empty) return;
         store.shd[sid] = {
           list: snap.docs.map(d => Object.assign({ id: d.id }, d.data())).filter(m => m.monto != null),
-          mem: snap.docs.filter(d => d.id.indexOf('u-') === 0 && d.data().tipo === 'miembro').map(d => ({ uid: String(d.data().uid || d.id.slice(2)), n: String(d.data().n || ''), t: +d.data().t || 0 })).filter(x => x.n)
+          mem: snap.docs.filter(d => d.id.indexOf('u-') === 0 && d.data().tipo === 'miembro').map(d => ({ uid: String(d.data().uid || d.id.slice(2)), n: String(d.data().n || ''), t: +d.data().t || 0 })).filter(x => x.n),
+          pg: snap.docs.filter(d => d.id.indexOf('p-') === 0 && d.data().tipo === 'pago').map(d => ({ id: d.id, de: String(d.data().de), a: String(d.data().a), c: Math.round(+d.data().c || 0), t: +d.data().t || 0 })).filter(x => x.c > 0)
         };
         const slot = (store.cuentas.find(x => x.sid === sid) || {}).id;
         if (slot) {
@@ -715,6 +723,7 @@ function saldosDe(sid) {
     add(String(m.pag), tot);
     for (const u of par) { add(u, -(base + (rest > 0 ? 1 : 0))); if (rest > 0) rest--; }
   }
+  for (const p of ((store.shd[sid] || {}).pg || [])) { add(p.de, p.c); add(p.a, -p.c); }   // lo que ya se pagó
   for (const x of miembros(sid)) if (!bal.has(x.uid)) bal.set(x.uid, 0);
   const filas = [...bal.entries()].map(([u, c]) => ({ u, c })).sort((a, b) => b.c - a.c || a.u.localeCompare(b.u));
   const deb = filas.filter(x => x.c < 0).map(x => ({ u: x.u, c: -x.c })), cre = filas.filter(x => x.c > 0).map(x => ({ u: x.u, c: x.c }));
@@ -1547,18 +1556,54 @@ function saldosInner() {
   if (!sid) return '';
   const { filas, pagos } = saldosDe(sid);
   const hay = ((store.shd[sid] || {}).list || []).some(m => m.tipo === 'gasto' && m.pag);
-  const frase = p => {
-    const t = '<b>' + fmtX(p.c / 100) + '</b>', a = esc(nomDe(sid, p.de)), b = esc(nomDe(sid, p.a));
-    if (p.de === store.uid) return 'Vos le pagás ' + t + ' a ' + b;
-    if (p.a === store.uid) return a + ' te paga ' + t;
-    return a + ' le paga ' + t + ' a ' + b;
-  };
+  const frase = p => fraseDeuda(sid, p, false);
+  const pg = ((store.shd[sid] || {}).pg || []).slice().sort((x, y) => y.t - x.t);
+  const dt = at => '<button class="dt" ' + at + ' aria-label="Opciones">' + I_DOTS + '</button>';
   return '<h1 class="h1">Saldos</h1><p class="when">' + esc(cuentaNombre(CUENTA)) + '</p>' +
     (filas.length ? '<div><p class="sd-t">Balance de cada uno</p>' + filas.map(x =>
       '<div class="sd-r"><b>' + avUid(sid, x.u) + esc(nomDe(sid, x.u)) + '</b><span class="' + (x.c > 0 ? 'pos' : x.c < 0 ? 'neg' : '') + '">' + (x.c > 0 ? '+' : x.c < 0 ? '−' : '') + fmtX(Math.abs(x.c) / 100) + '</span></div>').join('') + '</div>' : '') +
     '<div><p class="sd-t">Para saldar las cuentas</p>' +
-    (pagos.length ? pagos.map(p => '<div class="sd-p">' + frase(p) + '</div>').join('')
-      : '<p class="sd-ok">' + (hay ? 'Está todo saldado.' : 'Cuando cargues gastos con reparto, acá vas a ver quién le debe a quién.') + '</p>') + '</div>';
+    (pagos.length ? pagos.map(p => '<div class="sd-p">' + dt('data-act="sdMenu" data-de="' + esc(p.de) + '" data-a="' + esc(p.a) + '" data-c="' + p.c + '"') + '<span class="tx">' + frase(p) + '</span></div>').join('')
+      : '<p class="sd-ok">' + (hay ? 'Está todo saldado.' : 'Cuando cargues gastos con reparto, acá vas a ver quién le debe a quién.') + '</p>') + '</div>' +
+    (pg.length ? '<div><p class="sd-t">Saldadas</p>' + pg.map(p => '<div class="sd-p sd-s">' + dt('data-act="sdDesh" data-id="' + esc(p.id) + '"') + '<span class="tx">' + fraseDeuda(sid, p, true) + ' <i>· ' + fDia(ymd(new Date(p.t || Date.now()))) + '</i></span></div>').join('') + '</div>' : '');
+}
+// "Juan le paga $ 2.000 a Lucas" (o, ya saldada, "le pagó")
+function fraseDeuda(sid, p, pasado) {
+  const t = '<b>' + fmtX(p.c / 100) + '</b>', a = esc(nomDe(sid, p.de)), b = esc(nomDe(sid, p.a));
+  if (p.de === store.uid) return 'Vos le ' + (pasado ? 'pagaste ' : 'pagás ') + t + ' a ' + b;
+  if (p.a === store.uid) return a + (pasado ? ' te pagó ' : ' te paga ') + t;
+  return a + ' le ' + (pasado ? 'pagó ' : 'paga ') + t + ' a ' + b;
+}
+function refrescarSaldos() {
+  const box = $('#sd');
+  if (box) { const h = saldosInner(); SDH = h; box.innerHTML = h; }
+}
+async function guardarPago(sid, de, a, c) {
+  const id = 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const p = { id, de, a, c, t: Date.now() };
+  const d = store.shd[sid] || {};
+  store.shd[sid] = Object.assign({}, d, { pg: (d.pg || []).concat([p]) });
+  cacheSh(); refrescarSaldos();
+  if (!store.db) return;
+  try { await store.db.collection('shared/' + sid + '/m').doc(id).set({ tipo: 'pago', de, a, c, t: p.t, por: store.uid }); }
+  catch (e) {
+    const d2 = store.shd[sid] || {};
+    store.shd[sid] = Object.assign({}, d2, { pg: (d2.pg || []).filter(x => x.id !== id) });
+    cacheSh(); refrescarSaldos(); toast('No se pudo marcar como saldada.');
+  }
+}
+async function quitarPago(sid, id) {
+  const d = store.shd[sid] || {}, antes = (d.pg || []).find(x => x.id === id);
+  if (!antes) return;
+  store.shd[sid] = Object.assign({}, d, { pg: (d.pg || []).filter(x => x.id !== id) });
+  cacheSh(); refrescarSaldos();
+  if (!store.db) return;
+  try { await store.db.collection('shared/' + sid + '/m').doc(id).delete(); }
+  catch (e) {
+    const d2 = store.shd[sid] || {};
+    store.shd[sid] = Object.assign({}, d2, { pg: (d2.pg || []).concat([antes]) });
+    cacheSh(); refrescarSaldos(); toast('No se pudo deshacer.');
+  }
 }
 function wireForm() {
   const m = $('#monto');
@@ -3390,6 +3435,31 @@ const ACTS = {
     if (cb) setTimeout(cb, 260);
   },
   saldos: () => conNombre(() => go('saldos')),
+  sdMenu: t => {
+    const sid = sidOf(CUENTA); if (!sid) return;
+    const p = { de: t.dataset.de, a: t.dataset.a, c: +t.dataset.c };
+    openSheet('<div class="ch"><b>Deuda</b></div><p class="sub2">' + fraseDeuda(sid, p, false) + '</p>' +
+      '<div class="stack"><button class="big tonal" data-act="sdSaldar" data-de="' + esc(p.de) + '" data-a="' + esc(p.a) + '" data-c="' + p.c + '">Marcar como saldada</button></div>' +
+      '<div class="acts"><button class="link" data-act="closeSheet">Cancelar</button></div>');
+  },
+  sdSaldar: t => {
+    const sid = sidOf(CUENTA); if (!sid) return;
+    const de = t.dataset.de, a = t.dataset.a, c = +t.dataset.c;
+    t.disabled = true; closeSheet();
+    if (c > 0) guardarPago(sid, de, a, c);
+  },
+  sdDesh: t => {
+    const sid = sidOf(CUENTA); if (!sid) return;
+    const p = ((store.shd[sid] || {}).pg || []).find(x => x.id === t.dataset.id); if (!p) return;
+    openSheet('<div class="ch"><b>Saldada</b></div><p class="sub2">' + fraseDeuda(sid, p, true) + '</p>' +
+      '<div class="stack"><button class="big tonal" data-act="sdDeshOk" data-id="' + esc(p.id) + '">Volver a marcar como pendiente</button></div>' +
+      '<div class="acts"><button class="link" data-act="closeSheet">Cancelar</button></div>');
+  },
+  sdDeshOk: t => {
+    const sid = sidOf(CUENTA); if (!sid) return;
+    t.disabled = true; closeSheet();
+    quitarPago(sid, t.dataset.id);
+  },
   pag: t => { S.pag = t.dataset.u; S.tocado = true; drawSplit(); },
   par: t => {
     S.tocado = true;
